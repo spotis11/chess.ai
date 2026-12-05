@@ -217,6 +217,58 @@
     },
 
     // ------------------------------------------------------------------
+    // LINER R2 - our own engine entry.
+    // bundled Stockfish 19 Lite NNUE core under a fixed think budget:
+    // every search runs `go depth <depth> movetime <thinkMs>` with a hard
+    // floor of 2000 ms (content.js linerMovetimeMs). opponent prediction
+    // comes from the PV line itself. move selection on top is trained
+    // from recorded own moves (see docs/liner-r2.md). ships on the bundled
+    // wasm, so it works out of the box and is the default pick.
+    // ------------------------------------------------------------------
+    linerR2: {
+      id: 'linerR2',
+      name: 'Liner R2',
+      role: 'power',
+      blurb: 'Liner R2. 2.5s budget thinker on the bundled NNUE core. Predicts the opponent reply, picks the best move inside the budget.',
+      accent: '#00f5d4',
+      transport: 'worker',
+      engine: 'stockfish',
+      protocol: 'uci',
+      requiresBridge: false,
+      thinkMs: 2500,
+      supportsMovetime: true,
+      files: {
+        js: 'stockfish.js',
+        wasm: 'stockfish.wasm'
+      },
+      bridge: {
+        bin: 'stockfish',
+        args: []
+      },
+      elo: { min: 1320, max: 3190, default: 3190, step: 10 },
+      maxMultiPV: 8,
+      supportsNodeLimit: true,
+      defaultOptions: {
+        Threads: 1,
+        Hash: 128,
+        MultiPV: 5,
+        'Skill Level': 20,
+        UCI_LimitStrength: false,
+        UCI_Elo: 3190,
+        'Move Overhead': 10,
+        Ponder: false
+      },
+      options: [
+        { key: 'Threads', label: 'Threads', type: 'int', min: 1, max: 1 },
+        { key: 'Hash', label: 'Hash (MB)', type: 'int', min: 16, max: 1024 },
+        { key: 'MultiPV', label: 'Lines', type: 'int', min: 1, max: 8 },
+        { key: 'Skill Level', label: 'Skill level', type: 'int', min: 0, max: 20 },
+        { key: 'UCI_LimitStrength', label: 'Cap Elo', type: 'bool' },
+        { key: 'UCI_Elo', label: 'Elo cap', type: 'int', min: 1320, max: 3190, step: 10 }
+      ]
+    },
+
+    // ------------------------------------------------------------------
     // STOCKFISH 19 LITE - the bundled fallback.
     // already in the zip, no download, always available. this is what the
     // manager boots when a selected engine has no binary on disk yet.
@@ -264,11 +316,12 @@
   };
 
   // display order: stealth first, power next, custom, bundled last.
-  const ORDER = ['maia3', 'stockfish18', 'komododragon', 'rodent4', 'stockfish19lite'];
+  const ORDER = ['linerR2', 'maia3', 'stockfish18', 'komododragon', 'rodent4', 'stockfish19lite'];
 
-  // boot target. the bundled engine always exists, so nothing breaks on a
-  // fresh install. the popup writes the user's pick into storage.
-  const DEFAULT_ENGINE = 'stockfish19lite';
+  // boot target. Liner R2 runs on the bundled wasm, so it always exists:
+  // nothing breaks on a fresh install. the popup writes the user's pick
+  // into storage.
+  const DEFAULT_ENGINE = 'linerR2';
 
   const STORAGE_KEY = 'engineId';
   const OPTIONS_KEY = 'engineOptions'; // { [engineId]: { [uciOption]: value } }

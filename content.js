@@ -92,7 +92,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     autoplayDepth: 8,        // fast depth for instant autoplay moves
     engine: null,
     engineReady: false,
-    engineId: 'stockfish19lite',   // registry id currently selected
+    engineId: 'linerR2',   // registry id currently selected (Liner R2, bundled core)
     engineName: 'Stockfish 19 Lite',
     engineOptions: {},             // { [engineId]: { [uciOption]: value } }
     bridgePort: 8765,              // native bridge (Komodo / Rodent / lc0)
@@ -2036,7 +2036,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     showPrediction: true, arrowsOnlyMyTurn: true,
     autoplay: false, autoplayMinDelay: 0, autoplayMaxDelay: 0,
     autoplaySide: 'auto', autoplayDepth: 8,
-    engineId: 'stockfish19lite', engineOptions: {}, bridgePort: 8765,
+    engineId: 'linerR2', engineOptions: {}, bridgePort: 8765,
     // evasion state — human-move cadence and tab-focus gating.
     // nextHumanMoveAt counts down from a random 8-15; when it hits 0 the
     // selector skips the engine-weighted path and plays a plan-like move.
