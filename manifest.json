@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Chess AI Helper",
-  "version": "4.1.5",
-  "description": "five-engine chess helper: Maia 3, Stockfish 18, Komodo Dragon, Rodent IV and bundled Stockfish 19 Lite.",
+  "version": "4.2.0",
+  "description": "six-engine chess helper: Liner R2 (default, 2.5s think budget), Maia 3, Stockfish 18, Komodo Dragon, Rodent IV and bundled Stockfish 19 Lite.",
   "permissions": ["storage", "activeTab", "scripting"],
   "host_permissions": [
     "https://www.chess.com/*",
