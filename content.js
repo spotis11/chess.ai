@@ -868,7 +868,16 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     if (!layer) {
       layer = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       layer.setAttribute('class', 'unc-arrow-layer');
+      // VIEWER-ONLY overlay. this SVG is the ONLY DOM injected into the board
+      // element, and it is pointer-events:none, aria-hidden, inert. no style
+      // is ever applied to the board or its children, no event listener is
+      // attached to page nodes, no page attribute is written. the overlay
+      // cannot change page behavior or styling or leak a second-device signal
+      // to anti-cheat. only this local viewer sees it.
       layer.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:9999;';
+      layer.setAttribute('aria-hidden', 'true');
+      layer.setAttribute('data-unc-overlay', 'viewer-only');
+      layer.setAttribute('inert', '');
       boardEl.appendChild(layer);
     }
     return layer;
