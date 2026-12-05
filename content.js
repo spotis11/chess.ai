@@ -1660,14 +1660,15 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     }
 
     // 2. local engine
-    // when autoplay is on and it's our turn, use lower depth + multiPV 1 for speed.
-    // otherwise use full depth + multiPV for analysis quality.
+    // analysis always runs at full depth + multiPV for analysis quality.
+    // autoplay no longer downshifts depth on our turn: shallower thinking on
+    // our own moves was a machine tell, and full-strength move choice is also
+    // what made the AI strong. the move-time evasion layer still applies.
     const autoSide = determineAutoSide(flipped);
     const isOurTurn = (turn === autoSide);
     const useFastPath = STATE.autoplay && isOurTurn;
-    // AUTOPLAY: depth 8 MultiPV 1 = instant (~30-80ms), still 2700+ ELO.
-    // ANALYSIS (opponent's turn): full depth 22 MultiPV 3 = smartest, predicts their moves.
-    const thinkDepth = useFastPath ? Math.min(STATE.autoplayDepth || 8, 10) : STATE.depth;
+    // full depth for both turns.
+    const thinkDepth = STATE.depth;
     const shouldShowArrows = STATE.showArrow && (!STATE.arrowsOnlyMyTurn || isOurTurn);
     log('arrow decision: showArrow=' + STATE.showArrow, 'arrowsOnlyMyTurn=' + STATE.arrowsOnlyMyTurn, 'isOurTurn=' + isOurTurn, 'autoSide=' + autoSide, 'turn=' + turn, '-> shouldShow=' + shouldShowArrows, 'depth=' + thinkDepth);
     if (!shouldShowArrows) {
@@ -1678,7 +1679,6 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       // autoplay path: MultiPV 5 so the evasion selector has ranks 1-5 to
       // pick from (the selector plays rank 2 60% of the time, so we need at
       // least 3 PVs, plus a couple more for the blunder-while-ahead picker).
-      // depth 8 with MultiPV 5 is still sub-400ms on a modern machine.
       // opponent turn: MultiPV 3 = smartest, predicts their moves.
       if (useFastPath) {
         STATE.engine.postMessage('setoption name MultiPV value 5');
