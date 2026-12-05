@@ -95,6 +95,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     engineId: 'linerR2',   // registry id currently selected (Liner R2, bundled core)
     engineName: 'Stockfish 19 Lite',
     engineOptions: {},             // { [engineId]: { [uciOption]: value } }
+    tunedWeights: null,            // liner-r2 trained selector weights (engines/liner-r2/tuned-weights.json)
     bridgePort: 8765,              // native bridge (Komodo / Rodent / lc0)
     thinking: false,
     lastFen: null,
@@ -410,6 +411,23 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     }
     return best;
   }
+
+  // Liner R2 trained selector weights, loaded once at boot. Produced by
+  // scripts/train-liner-r2.mjs from exported game logs. Absent or invalid
+  // file leaves the baseline 25/60/15 weights untouched below.
+  try {
+    if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.getURL && typeof fetch === 'function') {
+      fetch(chrome.runtime.getURL('engines/liner-r2/tuned-weights.json'))
+        .then(r => (r.ok ? r.json() : null))
+        .then(w => {
+          if (w && w.phases) {
+            STATE.tunedWeights = w;
+            log('liner-r2: tuned weights loaded', JSON.stringify(w.phases));
+          }
+        })
+        .catch(() => {});
+    }
+  } catch (_) {}
 
   // expose for debugging + manual reset from the page console.
   window.__chessAiTraining = {
@@ -1514,11 +1532,21 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       // no PV in the drop window — fall through to weighted selector
     }
 
-    // --- weighted selector: 25% rank1 / 60% rank2 / 15% rank3 ----------
+    // --- weighted selector: trained per-phase weights when loaded,
+    // otherwise baseline 25% rank1 / 60% rank2 / 15% rank3 --------------
+    let cut1 = 0.25, cut2 = 0.85;
+    try {
+      const ph = !pieces ? null : (pieces.length > 24 ? 'opening' : (pieces.length > 14 ? 'middlegame' : 'endgame'));
+      const w = STATE.tunedWeights && STATE.tunedWeights.phases && ph ? STATE.tunedWeights.phases[ph] : null;
+      if (w && isFinite(w.rank1) && isFinite(w.rank2)) {
+        cut1 = Math.min(0.9, Math.max(0.01, Number(w.rank1)));
+        cut2 = Math.min(0.99, Math.max(cut1 + 0.01, cut1 + Number(w.rank2)));
+      }
+    } catch (_) {}
     const r = Math.random();
     let chosen, chosenRank;
-    if (r < 0.25) { chosen = rank(0); chosenRank = 1; }
-    else if (r < 0.85) { chosen = rank(1) || rank(0); chosenRank = 2; }
+    if (r < cut1) { chosen = rank(0); chosenRank = 1; }
+    else if (r < cut2) { chosen = rank(1) || rank(0); chosenRank = 2; }
     else { chosen = rank(2) || rank(1) || rank(0); chosenRank = 3; }
     if (!chosen) chosen = rank(0); chosenRank = chosen === rank(0) ? 1 : chosenRank;
     log('evasion: weighted pick rank', chosenRank, '=', chosen, '(r=' + r.toFixed(2) + ')');
