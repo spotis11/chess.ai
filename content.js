@@ -1837,7 +1837,8 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
           }
         }
       };
-      const result = await thinkWithDepth(fen, thinkDepth, onLiveUpdate, useFastPath ? 0 : 4000);
+      const linerMs = linerMovetimeMs();
+      const result = await thinkWithDepth(fen, thinkDepth, onLiveUpdate, linerMs !== null ? linerMs : (useFastPath ? 0 : 4000));
       // restore multiPV
       STATE.engine.postMessage('setoption name MultiPV value ' + STATE.multiPV);
       if (!result || !result.best || result.best === '(none)') {
@@ -1875,7 +1876,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
         if (useFastPath) {
           STATE.engine.postMessage('setoption name MultiPV value 5');
         }
-        const correctedResult = await thinkWithDepth(correctedFen, thinkDepth, null, useFastPath ? 0 : 4000);
+        const correctedResult = await thinkWithDepth(correctedFen, thinkDepth, null, linerMs !== null ? linerMs : (useFastPath ? 0 : 4000));
         STATE.engine.postMessage('setoption name MultiPV value ' + STATE.multiPV);
         if (!correctedResult || !correctedResult.best || correctedResult.best === '(none)') {
           setField('best', '--');
@@ -1917,7 +1918,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
         return;
       }
       setField('best', best.slice(0,2) + '-' + best.slice(2,4));
-      setField('src', engineTag() + (useFastPath ? ' (instant)' : ' (max)'));
+      setField('src', engineTag() + (linerMs !== null ? ' (' + (linerMs / 1000).toFixed(1) + 's budget)' : (useFastPath ? ' (instant)' : ' (max)')));
       // engine accepted a move for this turn: detection side is verified truth
       syncBoardState(currentPieces, turn);
       // VIEWER-ONLY: opponent-move prediction is never rendered. Opponent
@@ -1944,6 +1945,20 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
         maybeAutoplay(result.pvs, boardEl, flipped, turn, fen);
       }
     });
+  }
+
+  // Liner R2 think budget. null for other engines (their legacy caps apply).
+  // reads thinkMs from the registry spec; hard floor 2000 ms — Liner R2
+  // never answers instantly, it thinks for at least two seconds.
+  function linerMovetimeMs() {
+    if (STATE.engineId !== 'linerR2') return null;
+    let ms = 2500;
+    try {
+      const reg = (typeof window !== 'undefined' && window.ChessAIEngines) || globalThis.ChessAIEngines;
+      const spec = reg && reg.get ? reg.get('linerR2') : null;
+      if (spec && Number(spec.thinkMs) > 0) ms = Number(spec.thinkMs);
+    } catch (_) {}
+    return Math.max(2000, Math.round(ms));
   }
 
   // think with a specific depth (for fast autoplay path)
