@@ -346,6 +346,79 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     return sig.join(',');
   }
 
+  // ---- ply tracking + self-training log (session-local, nothing leaves the page)
+  let totalPlies = 0; // unique plies seen this game; feeds timing fatigue + training data
+  let gameBaseSig = null; // start-of-game signature, so resets can clear the log
+  const trainingLog = []; // in-memory record of our own moves for later export
+  const TRAINING_LOG_MAX = 4096;
+
+  // per-engine self-tuning. every persisted own move lands in a bucket keyed
+  // by engine + phase; we track mean centipawn loss and use the worst bucket
+  // to nudge which engine gets used by default. persists in chrome.storage
+  // .local so the picker remembers what has been working across sessions.
+  const TRAINING_KEY = 'aiTraining.v1';
+  let trainingState = { engines: {}, pickedEngine: null };
+  try { chrome.storage.local.get(TRAINING_KEY, (s) => { if (s && s[TRAINING_KEY]) trainingState = s[TRAINING_KEY]; }); } catch (_) {}
+
+  function gamePhase(totalMoves) {
+    if (totalMoves < 20) return 'opening';
+    if (totalMoves < 60) return 'middlegame';
+    return 'endgame';
+  }
+
+  function phaseOf(boardEl) {
+    let pieces = 0;
+    try { pieces = readPieces(boardEl).length; } catch (_) {}
+    return pieces > 24 ? 'opening' : (pieces > 14 ? 'middlegame' : 'endgame');
+  }
+
+  function saveTrainingState() {
+    try { chrome.storage.local.set({ [TRAINING_KEY]: trainingState }); } catch (_) {}
+  }
+
+  // called with a {fen, chosenUci, rank, cpChosen, cpBest, evalGiven, phase, engineId} record.
+  function recordOwnMoveTraining(rec) {
+    trainingLog.push(rec);
+    if (trainingLog.length > TRAINING_LOG_MAX) trainingLog.shift();
+    const eng = rec.engineId || 'unknown';
+    const e = trainingState.engines[eng] || (trainingState.engines[eng] = {});
+    const bucket = e[rec.phase] || (e[rec.phase] = { n: 0, cpLossSum: 0, matchesBest: 0 });
+    const loss = Math.max(0, (rec.cpBest || 0) - (rec.cpChosen || 0));
+    bucket.n++; bucket.cpLossSum += loss;
+    if (rec.rank === 1 || rec.chosenUci === rec.bestUci) bucket.matchesBest++;
+    // every 10 own moves, re-evaluate which engine is proving cleanest.
+    if (trainingLog.length % 10 === 0) {
+      const best = pickBestEngine();
+      if (best && best !== trainingState.pickedEngine) {
+        trainingState.pickedEngine = best;
+        log('training: engine preference now', best);
+      }
+    }
+    saveTrainingState();
+  }
+
+  // mean cp loss per move across phases; lower is cleaner. only engines with
+  // at least 5 recorded moves count. returns engine id or null.
+  function pickBestEngine() {
+    let best = null; let bestScore = Infinity;
+    for (const [id, e] of Object.entries(trainingState.engines)) {
+      let n = 0; let loss = 0;
+      for (const b of Object.values(e)) { n += b.n; loss += b.cpLossSum; }
+      if (n < 5) continue;
+      const score = loss / n;
+      if (score < bestScore) { bestScore = score; best = id; }
+    }
+    return best;
+  }
+
+  // expose for debugging + manual reset from the page console.
+  window.__chessAiTraining = {
+    log: trainingLog,
+    state: trainingState,
+    pickBestEngine,
+    clear() { trainingLog.length = 0; trainingState.engines = {}; trainingState.pickedEngine = null; saveTrainingState(); }
+  };
+
   function isStartPosition(pieces) {
     if (!pieces || pieces.length !== 32) return false;
     return boardToFEN(pieces, 'w', '-').split(' ')[0]
@@ -353,7 +426,9 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
   }
 
   function syncBoardState(pieces, turn) {
-    STATE.boardSignature = piecesSignature(pieces);
+    const sig = piecesSignature(pieces);
+    if (sig !== STATE.boardSignature) totalPlies++; // count each new settled ply once
+    STATE.boardSignature = sig;
     STATE.knownTurn = turn;
     STATE.lastKnownTurn = turn;
   }
@@ -373,9 +448,13 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       STATE.boardSignature = sig;
       STATE.knownTurn = next;
       STATE.lastKnownTurn = next;
+      totalPlies++; // a legal ply just landed
       return next;
     }
     if (isStartPosition(pieces)) {
+      // fresh game / reload back to the starting array: reset ply + training.
+      totalPlies = 0;
+      trainingLog.length = 0;
       syncBoardState(pieces, 'w');
       return 'w';
     }
@@ -1317,7 +1396,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
   // 5. move-time noise: never quantise to a stable value — every draw is
   //    jittered with a +/-8% uniform spread, so no two delays are identical
   //    and no bucket ever repeats.
-  let totalPlies = 0; // plies observed in this game (see noteFenPly)
+  // totalPlies lives at module scope; fed by syncBoardState.
   function fatigueMultiplier() {
     return Math.min(1.25, 1 + totalPlies * 0.0015);
   }
