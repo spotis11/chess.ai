@@ -1511,9 +1511,18 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     if (r < 0.25) { chosen = rank(0); chosenRank = 1; }
     else if (r < 0.85) { chosen = rank(1) || rank(0); chosenRank = 2; }
     else { chosen = rank(2) || rank(1) || rank(0); chosenRank = 3; }
-    if (!chosen) chosen = rank(0);
+    if (!chosen) chosen = rank(0); chosenRank = chosen === rank(0) ? 1 : chosenRank;
     log('evasion: weighted pick rank', chosenRank, '=', chosen, '(r=' + r.toFixed(2) + ')');
     return chosen;
+  }
+
+  // find the PV rank (1-based) that produced `move`, or 0 if unknown.
+  function pvRankOf(pvs, move) {
+    if (!pvs || !move) return 0;
+    for (let i = 0; i < pvs.length; i++) {
+      if (pvs[i] && pvs[i].moves && pvs[i].moves[0] === move) return i + 1;
+    }
+    return 0;
   }
 
   function maybeAutoplay(pvs, boardEl, flipped, turn, fen) {
@@ -1569,6 +1578,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     }
     const fromAlg = chosenUci.slice(0, 2);
     const toAlg = chosenUci.slice(2, 4);
+    const chosenUciFull = chosenUci; // full uci incl. promotion suffix, captured before reuse
 
     if (STATE.pendingAutoMove) clearTimeout(STATE.pendingAutoMove);
 
@@ -1636,6 +1646,27 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
           return;
         }
         STATE.autoRetry = 0;
+        // record own-move training data: rank, cp loss vs rank-1, phase.
+        // nothing leaves the page; stored in-memory + chrome.storage.local.
+        try {
+          const chosenUci = chosenUciFull;
+          const pvsForRec = pvs || [];
+          const bestPv = pvsForRec[0] || {};
+          const chosenPv = pvsForRec.find(p => p.moves && p.moves[0] === chosenUci) || null;
+          recordOwnMoveTraining({
+            fen,
+            chosenUci,
+            bestUci: bestPv.moves ? bestPv.moves[0] : null,
+            rank: pvRankOf(pvsForRec, chosenUci),
+            cpChosen: chosenPv ? (chosenPv.cp || 0) : (bestPv.cp || 0),
+            cpBest: bestPv.cp || 0,
+            evalGiven: bestPv.cp !== undefined ? bestPv.cp : null,
+            phase: phaseOf(boardEl2),
+            engineId: STATE.engineId,
+            totalPlies,
+            ts: Date.now()
+          });
+        } catch (_) {}
         // do not snapshot here: executeMove only proves the piece left its
         // from-square, not that it landed. the next settled pass owns the new
         // position via the delta (pre-move snapshot -> opponent's turn).
