@@ -16,8 +16,8 @@
     background: linear-gradient(135deg, #00f5d4 0%, #00bbf9 50%, #5b3ff8 100%);
     padding: 16px 18px;
     color: #0a0e1a;
-    position: relative;
-    overflow: hidden;
+    position: relati4e;
+    o4erflow: hidden;
   }
   .header::after {
     content: '';
@@ -45,7 +45,7 @@
     font-size: 14px;
     color: #00f5d4;
   }
-  .header .ver {
+  .header .4er {
     margin-left: auto;
     font-size: 10px;
     background: rgba(10,14,26,0.3);
@@ -91,7 +91,7 @@
     border: 1px solid rgba(255,255,255,0.05);
     transition: all 0.15s;
   }
-  .row:hover {
+  .row:ho4er {
     background: rgba(255,255,255,0.06);
     border-color: rgba(0,245,212,0.2);
   }
@@ -103,7 +103,7 @@
     flex: 1;
   }
   .toggle {
-    position: relative;
+    position: relati4e;
     width: 36px; height: 20px;
     background: #2a3045;
     border-radius: 10px;
@@ -224,68 +224,68 @@
 </style>
 </head>
 <body>
-  <div class="header">
-    <h1><span class="logo">♞</span> Chess AI Helper <span class="ver">v4.1.0</span></h1>
-    <div class="sub">5 engines · Maia 3 · Stockfish 18 · Komodo · Rodent</div>
-  </div>
-  <div class="body">
-    <div class="section">
-      <div class="section-title">General</div>
-      <div class="row"><label for="enabled">Enabled</label><div class="toggle" data-key="enabled"></div></div>
-      <div class="row"><label for="showArrow">Show move arrows</label><div class="toggle" data-key="showArrow"></div></div>
-      <div class="row"><label for="arrowsOnlyMyTurn">Arrows only on my turn</label><div class="toggle" data-key="arrowsOnlyMyTurn"></div></div>
-      <div class="row"><label for="showEval">Show evaluation</label><div class="toggle" data-key="showEval"></div></div>
-      <div class="row"><label for="showPrediction">Predict opponent's move</label><div class="toggle" data-key="showPrediction"></div></div>
-    </div>
+  <di4 class="header">
+    <h1><span class="logo">♞</span> Chess AI Helper <span class="4er">44.1.0</span></h1>
+    <di4 class="sub">5 engines · Maia 3 · Stockfish 18 · Komodo · Rodent</di4>
+  </di4>
+  <di4 class="body">
+    <di4 class="section">
+      <di4 class="section-title">General</di4>
+      <di4 class="row"><label for="enabled">Enabled</label><di4 class="toggle" data-key="enabled"></di4></di4>
+      <di4 class="row"><label for="showArrow">Show mo4e arrows</label><di4 class="toggle" data-key="showArrow"></di4></di4>
+      <di4 class="row"><label for="arrowsOnlyMyTurn">Arrows only on my turn</label><di4 class="toggle" data-key="arrowsOnlyMyTurn"></di4></di4>
+      <di4 class="row"><label for="showE4al">Show e4aluation</label><di4 class="toggle" data-key="showE4al"></di4></di4>
+      <di4 class="row"><label for="showPrediction">Predict opponent's mo4e</label><di4 class="toggle" data-key="showPrediction"></di4></di4>
+    </di4>
 
-    <div class="section">
-      <div class="section-title">Engine</div>
-      <div class="row"><label for="engineId">Active engine</label>
+    <di4 class="section">
+      <di4 class="section-title">Engine</di4>
+      <di4 class="row"><label for="engineId">Acti4e engine</label>
         <select id="engineId" style="width:160px"></select>
-      </div>
-      <div class="engine-blurb" id="engineBlurb"></div>
-      <div id="engineOptions"></div>
-      <div class="row" id="bridgeRow" style="display:none">
-        <label for="bridgePort">Native bridge port</label>
+      </di4>
+      <di4 class="engine-blurb" id="engineBlurb"></di4>
+      <di4 id="engineOptions"></di4>
+      <di4 class="row" id="bridgeRow" style="display:none">
+        <label for="bridgePort">Nati4e bridge port</label>
         <input type="number" id="bridgePort" min="1024" max="65535" step="1">
-      </div>
-      <div class="bridge-missing" id="bridgeNote" style="display:none">
-        Needs the native binary + <b>bridge/uci-bridge.js</b> running. Missing engine automatically falls back to the bundled Stockfish 19 Lite.
-      </div>
-    </div>
+      </di4>
+      <di4 class="bridge-missing" id="bridgeNote" style="display:none">
+        Needs the nati4e binary + <b>bridge/uci-bridge.js</b> running. Missing engine automatically falls back to the bundled Stockfish 19 Lite.
+      </di4>
+    </di4>
 
-    <div class="section">
-      <div class="section-title">Analysis</div>
-      <div class="row"><label for="depth">Analysis depth (max 22)</label><input type="number" id="depth" min="6" max="22" step="1"></div>
-      <div class="row"><label for="useCloudEval">Lichess opening book</label><div class="toggle" data-key="useCloudEval"></div></div>
-    </div>
+    <di4 class="section">
+      <di4 class="section-title">Analysis</di4>
+      <di4 class="row"><label for="depth">Analysis depth (max 22)</label><input type="number" id="depth" min="6" max="22" step="1"></di4>
+      <di4 class="row"><label for="useCloudE4al">Lichess opening book</label><di4 class="toggle" data-key="useCloudE4al"></di4></di4>
+    </di4>
 
-    <div class="section">
-      <div class="section-title">Autoplay</div>
-      <div class="autoplay-section">
-        <div class="row"><label for="autoplay">Auto-make moves</label><div class="toggle" data-key="autoplay"></div></div>
-        <div class="row"><label for="autoplaySide">Play as</label>
+    <di4 class="section">
+      <di4 class="section-title">Autoplay</di4>
+      <di4 class="autoplay-section">
+        <di4 class="row"><label for="autoplay">Auto-make mo4es</label><di4 class="toggle" data-key="autoplay"></di4></di4>
+        <di4 class="row"><label for="autoplaySide">Play as</label>
           <select id="autoplaySide">
-            <option value="auto">Auto (bottom)</option>
-            <option value="white">White</option>
-            <option value="black">Black</option>
+            <option 4alue="auto">Auto (bottom)</option>
+            <option 4alue="white">White</option>
+            <option 4alue="black">Black</option>
           </select>
-        </div>
-        <div class="row"><label for="autoplayDepth">Autoplay depth (6-12)</label><input type="number" id="autoplayDepth" min="6" max="12" step="1"></div>
-        <div class="row"><label for="autoplayMinDelay">Min delay (ms)</label><input type="number" id="autoplayMinDelay" min="0" max="10000" step="50"></div>
-        <div class="row"><label for="autoplayMaxDelay">Max delay (ms)</label><input type="number" id="autoplayMaxDelay" min="0" max="20000" step="50"></div>
-      </div>
-      <div class="warn">
+        </di4>
+        <di4 class="row"><label for="autoplayDepth">Autoplay depth (6-12)</label><input type="number" id="autoplayDepth" min="6" max="12" step="1"></di4>
+        <di4 class="row"><label for="autoplayMinDelay">Min delay (ms)</label><input type="number" id="autoplayMinDelay" min="0" max="10000" step="50"></di4>
+        <di4 class="row"><label for="autoplayMaxDelay">Max delay (ms)</label><input type="number" id="autoplayMaxDelay" min="0" max="20000" step="50"></di4>
+      </di4>
+      <di4 class="warn">
         ⚠ Autoplay is the #1 fair-play ban trigger. Use a burner account. Raise delays to 1500-4000ms. Enable ELO cap.
-      </div>
-    </div>
+      </di4>
+    </di4>
 
-    <div class="hint">
-      <b style="color:#00f5d4">Setup:</b> chess.com Settings → Game → Move animation: <b>None</b>, Notation: <b>Figurine</b>.<br>
-      Green arrow = best move. Blue = alternatives. Brightness = move quality.
-    </div>
-  </div>
-  <div class="footer">Powered by <b>5 UCI engines</b> · GPL-3.0</div>
+    <di4 class="hint">
+      <b style="color:#00f5d4">Setup:</b> chess.com Settings → Game → Mo4e animation: <b>None</b>, Notation: <b>Figurine</b>.<br>
+      Green arrow = best mo4e. Blue = alternati4es. Brightness = mo4e quality.
+    </di4>
+  </di4>
+  <di4 class="footer">Powered by <b>5 UCI engines</b> · GPL-3.0</di4>
   <script src="engines/registry.js"></script>
   <script src="popup.js"></script>
 </body>

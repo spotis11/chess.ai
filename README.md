@@ -13,7 +13,7 @@
 [![License: MIT](https://img.shields.io/badge/wrapper-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 [![Stockfish: GPL-3.0](https://img.shields.io/badge/stockfish-GPL--3.0-green.svg)](https://www.gnu.org/licenses/gpl-3.0.html)
 [![Manifest V3](https://img.shields.io/badge/manifest-v3-purple.svg)](https://developer.chrome.com/docs/extensions/mv3/intro/)
-[![Version](https://img.shields.io/badge/version-4.1.0-fuchsia.svg)](#releases)
+[![Version](https://img.shields.io/badge/version-4.1.5-fuchsia.svg)](#releases)
 
 ---
 
@@ -36,7 +36,7 @@ chess.ai is a content script + Web Worker that injects Stockfish 19 analysis int
 
 > Works in any Chromium browser: Chrome, Edge, Brave, Arc.
 
-1. **Download** the latest `chess-ai-helper-v4.0.4.zip` from [Releases](../../releases/latest), or `git clone` this repo.
+1. **Download** the latest `chess-ai-helper-v4.1.5.zip` from [Releases](../../releases/latest), or `git clone` this repo.
 2. **Unzip** to a stable folder (you can't delete it later — Chrome loads from this path on every launch).
 3. Open `chrome://extensions` in your address bar.
 4. Flip **Developer mode** on (top-right toggle).
@@ -74,7 +74,7 @@ chess.com  →  content.js  →  engine.js  →  Stockfish 19  →  HUD + arrows
 
 ```
 chess-ai-helper/
-├── manifest.json              # Manifest V3 (4.1.0) — loads registry + manager before content.js
+├── manifest.json              # Manifest V3 (4.1.5) — loads registry + manager before content.js
 ├── background.js              # Service worker (lifecycle, message routing, UCI bridge relay)
 ├── content.js                 # chess.com DOM probe, FEN builder, arrow renderer, EngineManager boot
 ├── engine.js                  # Legacy Web Worker bootstrap (bundled Stockfish loader)
@@ -129,6 +129,7 @@ PRs welcome. The codebase is one file per layer — easy to navigate.
 
 | Version | Notes |
 |---|---|
+| 4.1.5 | Full-strength own-turn analysis (no depth downshift); stealth timing fatigue drift + ±8% move-time noise; self-training per-engine accuracy picker; viewer-only overlay, no opponent prediction rendered; `window.__chessAiTraining` inspection hook. |
 | 4.1.0 | Multi-engine support — `EngineManager` with worker + bridge transports; 5-engine picker (Stockfish 19 Lite, Maia 3, Stockfish 18, Komodo Dragon, Rodent IV); per-engine options; `uci-bridge.js` for native engines; automatic fallback to bundled SF19 Lite. |
 | 4.0.5 | Castling fix — `toUiMove()` rewrites UCI castling (`e1h1`) to chess.com UI form (`e1g1`) before injection; castling now lands on both colors, kingside and queenside. |
 | 4.0.4 | Autoplay moved-piece-but-turn-stayed fix; local-only move undo + real pointer drag fallback. |
