@@ -1310,11 +1310,28 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
   //    (eval gap < 0.4 pawns between rank 1 and 2) multiply 1.6-2.2x. forced
   //    positions (huge eval gap) collapse to 500-1000ms — no capture-recapture
   //    below that ever looks like preloading.
+  // 4. fatigue drift: on long games the baseline slowly creeps up with total
+  //    plies played (up to +25%). machine timing that stays statistically
+  //    flat across 60 moves reads machine-shaped; humans slow down. this is
+  //    on top of, not instead of, the per-move jitter above.
+  // 5. move-time noise: never quantise to a stable value — every draw is
+  //    jittered with a +/-8% uniform spread, so no two delays are identical
+  //    and no bucket ever repeats.
+  let totalPlies = 0; // plies observed in this game (see noteFenPly)
+  function fatigueMultiplier() {
+    return Math.min(1.25, 1 + totalPlies * 0.0015);
+  }
+  // jitter a scheduled delay by +/-8%, never landing on the same value twice.
+  function jitterMs(ms, pct) {
+    const p = pct === undefined ? 0.08 : pct;
+    return Math.round(ms * (1 + (Math.random() * 2 - 1) * p));
+  }
   function computeDelay(pvs, fen) {
     const mn = STATE.autoplayMinDelay | 0;
     const mx = STATE.autoplayMaxDelay | 0;
+    const fatigue = fatigueMultiplier();
     if (mn > 0 && mx > 0 && mx >= mn) {
-      return Math.max(350, Math.round(mn + Math.random() * (mx - mn)));
+      return Math.max(350, jitterMs(Math.round((mn + Math.random() * (mx - mn)) * fatigue)));
     }
     if (Math.random() < 0.06) {
       const tank = Math.round(6000 + Math.random() * 9000);
@@ -1322,12 +1339,12 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       return tank;
     }
     if (!pvs || !pvs.length) {
-      return Math.max(800, Math.min(7000, Math.round(gaussianRandom(2800, 900))));
+      return jitterMs(Math.max(800, Math.min(7000, Math.round(gaussianRandom(2800, 900) * fatigue))));
     }
     const cp0 = pvs[0].cp;
     const cp1 = pvs.length > 1 ? pvs[1].cp : null;
     if (detectForcedMove(pvs)) {
-      return Math.round(500 + Math.random() * 500); // 500-1000
+      return jitterMs(Math.round((500 + Math.random() * 500) * fatigue)); // 500-1000 * fatigue
     }
     let base = gaussianRandom(2800, 900);
     base = Math.max(800, Math.min(7000, base));
@@ -1338,7 +1355,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
         base = Math.min(7000, Math.round(base * mult));
       }
     }
-    return base;
+    return jitterMs(Math.round(base * fatigue));
   }
 
   // weighted move selector. pvs is an array of {moves, cp, mate, depth}.
