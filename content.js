@@ -1921,11 +1921,20 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       setField('src', engineTag() + (linerMs !== null ? ' (' + (linerMs / 1000).toFixed(1) + 's budget)' : (useFastPath ? ' (instant)' : ' (max)')));
       // engine accepted a move for this turn: detection side is verified truth
       syncBoardState(currentPieces, turn);
-      // VIEWER-ONLY: opponent-move prediction is never rendered. Opponent
-      // positions are still analyzed in the background (harmless work), but
-      // nothing for the opponent is shown, predicted, or drawn — only this
-      // viewer's own best move is. keeps every output channel local-player-only.
-      setField('pred', '--');
+      // OPPONENT PREDICTION (HUD text only, never drawn as an arrow): ply 2
+      // of the best line is their most likely reply to our best move; on
+      // their turn PV[0] is their best move. Arrows stay viewer-only above.
+      if (STATE.showPrediction) {
+        let predictedMove = null;
+        if (!isOurTurn && result.pvs && result.pvs[0] && result.pvs[0].moves && result.pvs[0].moves[0]) {
+          predictedMove = result.pvs[0].moves[0];
+        } else if (isOurTurn && result.pvs && result.pvs[0] && result.pvs[0].moves && result.pvs[0].moves[1]) {
+          predictedMove = result.pvs[0].moves[1];
+        }
+        setField('pred', predictedMove && predictedMove.length >= 4 ? predictedMove.slice(0, 2) + '-' + predictedMove.slice(2, 4) : '--');
+      } else {
+        setField('pred', '--');
+      }
       // RE-CHECK shouldShowArrows here, in case setting changed during search
       const stillShowArrows = STATE.showArrow && (!STATE.arrowsOnlyMyTurn || (turn === determineAutoSide(flipped)));
       if (stillShowArrows) {
