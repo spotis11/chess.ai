@@ -1186,7 +1186,32 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     // playing "the bottom colour" then plays the opponent's moves.
     const detected = detectUserSide(flipped);
     if (detected) return detected;
+    // bot games have no signed-in username to match: the bot's player row
+    // carries a computer icon, so the user is the other side. the bottom of a
+    // flipped board is NOT the user - that bug made autoplay move black
+    // while the user was playing white.
+    const botDetected = detectUserSideFromBot(flipped);
+    if (botDetected) return botDetected;
     return flipped ? 'b' : 'w';
+  }
+
+  // bot games: computer icon on one player row identifies the bot; the user
+  // is the opposite row, mapped through the current board flip.
+  function detectUserSideFromBot(flipped) {
+    try {
+      const bottom = document.querySelector('.player-bottom, .board-player-default--bottom, .clock-bottom');
+      const top = document.querySelector('.player-top, .board-player-default--top, .clock-top');
+      if (!bottom || !top) return null;
+      const hasBot = (el) => !!(el && el.querySelector(
+        '.computer-icon, .bot-avatar, [class*="bot-icon"], .player-bot, [class*="computer-avatar"]'
+      ));
+      const bottomBot = hasBot(bottom);
+      const topBot = hasBot(top);
+      if (bottomBot === topBot) return null; // both or neither: no signal
+      const userIsBottom = !bottomBot;
+      if (userIsBottom) return flipped ? 'b' : 'w';
+      return flipped ? 'w' : 'b';
+    } catch (_) { return null; }
   }
 
   function algebraicToCoord(sq) {
@@ -1818,6 +1843,14 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       log('autoplay: tab hidden, deferring');
       return;
     }
+    // the user is mid-move (piece lifted or selected): never take the turn
+    // from them. this is the "autoplay moved and I couldn't" guard.
+    try {
+      if (boardEl.querySelector('.piece.dragging, .dragging, .square-selected, .piece.selected, .selected')) {
+        log('autoplay: user is interacting with the board, deferring');
+        return;
+      }
+    } catch (_) {}
 
     // one move per position. without this a rejected move that still slid the
     // piece re-reads as "our turn again" and autoplay fires twice for the same
