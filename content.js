@@ -228,6 +228,37 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     return `${fen} ${turn} ${castle} ${epSquare || '-'} 0 1`;
   }
 
+  // reject FENs the engine aborts on. during a promotion render the board can
+  // briefly show a pawn on rank 8 (or a king already captured), and stockfish
+  // answers by exiting the whole wasm worker:
+  //   "Unsupported position. King can be captured."
+  //   "Unsupported position. Pawns on the first or eighth rank."
+  // returning {ok,why} lets callers skip the pass instead of killing the engine.
+  function validateFen(fen) {
+    if (!fen || typeof fen !== 'string') return { ok: false, why: 'empty' };
+    const parts = fen.trim().split(/\s+/);
+    if (parts.length < 4) return { ok: false, why: 'shape' };
+    const rows = parts[0].split('/');
+    if (rows.length !== 8) return { ok: false, why: 'ranks' };
+    let wk = 0, bk = 0;
+    for (let r = 0; r < 8; r++) {
+      let width = 0;
+      for (const ch of rows[r]) {
+        if (ch >= '1' && ch <= '8') { width += ch.charCodeAt(0) - 48; continue; }
+        width++;
+        if (ch === 'K') wk++;
+        else if (ch === 'k') bk++;
+        else if ((ch === 'P' || ch === 'p') && (r === 0 || r === 7)) {
+          return { ok: false, why: 'pawn on back rank' };
+        }
+      }
+      if (width !== 8) return { ok: false, why: 'rank width' };
+    }
+    if (wk !== 1 || bk !== 1) return { ok: false, why: 'kings ' + wk + '/' + bk };
+    if (parts[1] !== 'w' && parts[1] !== 'b') return { ok: false, why: 'side' };
+    return { ok: true };
+  }
+
   // en passant square for the FEN. detectable from chess.com's last-move
   // highlight pair: the opponent just double-pushed a pawn iff one highlighted
   // square is empty and the other holds a pawn, same file, two ranks apart,
@@ -1873,6 +1904,15 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     // Simplest robust check: the engine will return a move; we verify it matches the turn.
     // If not, flip the turn and rebuild the FEN. This is done after engine returns.
     if (fen === STATE.lastFen) return;
+    // mid-render positions (promotion pawn on rank 8, king briefly missing)
+    // would kill the wasm worker - skip the pass and let the next mutation
+    // re-trigger once the board settles.
+    const fenCheck = validateFen(fen);
+    if (!fenCheck.ok) {
+      log('fen rejected (' + fenCheck.why + '), waiting for a settled board:', fen);
+      setStatus('invalid position', '#ffd166');
+      return;
+    }
     // a new position means the previous prediction can be scored now.
     recordPredictionOutcome(boardEl, turn);
     STATE.lastFen = fen;
@@ -2106,6 +2146,8 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
   // deep result past that was being discarded anyway.
   async function thinkWithDepth(fen, depth, onLiveUpdate, movetimeMs) {
     return new Promise((resolve) => {
+      const v = validateFen(fen);
+      if (!v.ok) { log('search skipped: invalid fen (' + v.why + ')', fen); resolve(null); return; }
       if (!STATE.engine || !STATE.engineReady) { resolve(null); return; }
       // CRITICAL: if the engine is still thinking from a previous search, we MUST
       // drain the stale bestmove before starting a new one. stop, then POLL for
