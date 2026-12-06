@@ -125,6 +125,21 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
         || document.querySelector('.board-board');
   }
 
+  // chess.com/analysis (and the game-review board) is a sandbox: no clocks,
+  // no opponent, both sides playable. every "is it my turn" gate must stay
+  // open there or arrows blink on half the positions. detection is by board
+  // id or path only - never by "no clock present", which is also true while a
+  // live game is still loading.
+  function isAnalysisBoard() {
+    try {
+      const boardEl = getBoardEl();
+      if (boardEl && boardEl.id === 'board-analysis-board') return true;
+      if (typeof location !== 'undefined' && /^\/analysis(\/|$)/.test(location.pathname)) return true;
+      if (typeof location !== 'undefined' && /^\/games\/analysis(\/|$)/.test(location.pathname)) return true;
+    } catch (_) {}
+    return false;
+  }
+
   function isFlipped(boardEl) {
     if (!boardEl) return false;
     if (boardEl.classList && boardEl.classList.contains('flipped')) return true;
@@ -1759,6 +1774,8 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       pieces = settledPieces;
     }
     const flipped = isFlipped(boardEl);
+    // analysis sandbox: both sides are "ours" for display; no autoplay.
+    const analysisMode = isAnalysisBoard();
     // TURN: settled board delta is the arbiter (one move = one flip), the DOM
     // heuristics only seed the first pass, and the marker is a one-shot.
     let turn = resolveTurn(pieces, flipped, boardEl);
@@ -1807,7 +1824,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
           setField('eval', ev);
         }
         const autoSide = determineAutoSide(flipped);
-        const isOurTurn = (turn === autoSide);
+        const isOurTurn = analysisMode || (turn === autoSide);
         const shouldShowArrows = STATE.showArrow && (!STATE.arrowsOnlyMyTurn || isOurTurn);
         if (shouldShowArrows) {
           renderArrows(boardEl, pvs, flipped);
@@ -1815,7 +1832,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
           clearArrows(boardEl);
         }
         setStatus('idle', '#6cf36c');
-        if (isOurTurn && pvs[0].moves && pvs[0].moves[0]) {
+        if (!analysisMode && isOurTurn && pvs[0].moves && pvs[0].moves[0]) {
           maybeAutoplay(pvs, boardEl, flipped, turn, fen);
         }
         loadEngine(() => {});
@@ -1829,8 +1846,8 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     // our own moves was a machine tell, and full-strength move choice is also
     // what made the AI strong. the move-time evasion layer still applies.
     const autoSide = determineAutoSide(flipped);
-    const isOurTurn = (turn === autoSide);
-    const useFastPath = STATE.autoplay && isOurTurn;
+    const isOurTurn = analysisMode || (turn === autoSide);
+    const useFastPath = !analysisMode && STATE.autoplay && isOurTurn;
     // full depth for both turns.
     const thinkDepth = STATE.depth;
     const shouldShowArrows = STATE.showArrow && (!STATE.arrowsOnlyMyTurn || isOurTurn);
@@ -1840,6 +1857,11 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     }
     setStatus(useFastPath ? 'analyzing (instant)' : 'analyzing (max)', '#ffd166');
     loadEngine(async () => {
+      // analysis sandbox: tell stockfish-family cores this is analysis
+      // (contempt off, best play) so the eval is honest, not game-tempered.
+      if (analysisMode && (STATE.engineId === 'linerR2' || String(STATE.engineId).indexOf('stockfish') === 0)) {
+        STATE.engine.postMessage('setoption name UCI_AnalyseMode value true');
+      }
       // autoplay path: MultiPV 5 so the evasion selector has ranks 1-5 to
       // pick from (the selector plays rank 2 60% of the time, so we need at
       // least 3 PVs, plus a couple more for the blunder-while-ahead picker).
@@ -1854,7 +1876,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       const onLiveUpdate = (info) => {
         // only show live arrows if shouldShowArrows is true (our turn)
         const liveAutoSide = determineAutoSide(flipped);
-        const liveIsOurTurn = (turn === liveAutoSide);
+        const liveIsOurTurn = analysisMode || (turn === liveAutoSide);
         const liveShouldShow = STATE.showArrow && (!STATE.arrowsOnlyMyTurn || liveIsOurTurn);
         if (liveShouldShow && info.pvs && info.pvs.length && info.pvs[0].moves && info.pvs[0].moves[0]) {
           // verify the live move is for the correct side before drawing
@@ -1927,7 +1949,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
         log('turn corrected successfully. best move is now', best);
         // re-evaluate isOurTurn with corrected turn
         const correctedAutoSide = determineAutoSide(flipped);
-        const correctedIsOurTurn = (turn === correctedAutoSide);
+        const correctedIsOurTurn = analysisMode || (turn === correctedAutoSide);
         const correctedShouldShowArrows = STATE.showArrow && (!STATE.arrowsOnlyMyTurn || correctedIsOurTurn);
         log('corrected arrow decision: shouldShow=' + correctedShouldShowArrows, 'isOurTurn=' + correctedIsOurTurn);
         if (!correctedShouldShowArrows) {
@@ -1940,7 +1962,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
         if (correctedResult.pvs && correctedResult.pvs.length) {
           renderArrows(boardEl, correctedResult.pvs, flipped);
         }
-        if (correctedIsOurTurn) {
+        if (!analysisMode && correctedIsOurTurn) {
           maybeAutoplay(correctedResult.pvs || [{ moves: [best], cp: null, mate: null }], boardEl, flipped, turn, fen);
         }
         return;
@@ -1964,7 +1986,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
         setField('pred', '--');
       }
       // RE-CHECK shouldShowArrows here, in case setting changed during search
-      const stillShowArrows = STATE.showArrow && (!STATE.arrowsOnlyMyTurn || (turn === determineAutoSide(flipped)));
+      const stillShowArrows = STATE.showArrow && (!STATE.arrowsOnlyMyTurn || analysisMode || (turn === determineAutoSide(flipped)));
       if (stillShowArrows) {
         if (result.pvs && result.pvs.length) {
           renderArrows(boardEl, result.pvs, flipped);
@@ -1977,8 +1999,8 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
         // explicitly clear - don't leave old arrows
         clearArrows(boardEl);
       }
-      // only autoplay on our turn
-      if (isOurTurn) {
+      // only autoplay on our turn, never in the analysis sandbox
+      if (!analysisMode && isOurTurn) {
         maybeAutoplay(result.pvs, boardEl, flipped, turn, fen);
       }
     });
