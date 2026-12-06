@@ -13,7 +13,7 @@
 [![License: MIT](https://img.shields.io/badge/wrapper-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 [![Stockfish: GPL-3.0](https://img.shields.io/badge/stockfish-GPL--3.0-green.svg)](https://www.gnu.org/licenses/gpl-3.0.html)
 [![Manifest V3](https://img.shields.io/badge/manifest-v3-purple.svg)](https://developer.chrome.com/docs/extensions/mv3/intro/)
-[![Version](https://img.shields.io/badge/version-4.3.0-fuchsia.svg)](#releases)
+[![Version](https://img.shields.io/badge/version-4.3.1-fuchsia.svg)](#releases)
 
 ---
 
@@ -36,7 +36,7 @@ chess.ai is a content script + Web Worker that injects Stockfish 19 analysis int
 
 > Works in any Chromium browser: Chrome, Edge, Brave, Arc.
 
-1. **Download** the latest `chess-ai-helper-v4.3.0.zip` from [Releases](../../releases/latest), or `git clone` this repo.
+1. **Download** the latest `chess-ai-helper-v4.3.1.zip` from [Releases](../../releases/latest), or `git clone` this repo.
 2. **Unzip** to a stable folder (you can't delete it later — Chrome loads from this path on every launch).
 3. Open `chrome://extensions` in your address bar.
 4. Flip **Developer mode** on (top-right toggle).
@@ -74,7 +74,7 @@ chess.com  →  content.js  →  engine.js  →  Stockfish 19  →  HUD + arrows
 
 ```
 chess-ai-helper/
-├── manifest.json              # Manifest V3 (4.3.0) — loads registry + manager before content.js
+├── manifest.json              # Manifest V3 (4.3.1) — loads registry + manager before content.js
 ├── background.js              # Service worker (lifecycle, message routing, UCI bridge relay)
 ├── content.js                 # chess.com DOM probe, FEN builder, arrow renderer, EngineManager boot
 ├── engine.js                  # Legacy Web Worker bootstrap (bundled Stockfish loader)
@@ -129,6 +129,7 @@ PRs welcome. The codebase is one file per layer — easy to navigate.
 
 | Version | Notes |
 |---|---|
+| 4.3.1 | Malformed-FEN guard + engine crash recovery (no more dead worker); sharper arrow with dark halo/bright core that stays through the opponent's turn (bot games full strength); probabilistic opponent prediction (softmax, with %); cloud-eval routed through the service worker (no page-CORS spam). |
 | 4.3.0 | **Updater** (checks GitHub releases, downloads the zip, reload to apply); real-time full-thinking mode on chess.com/analysis; mate-aware best-move selection; prediction confidence + measured accuracy in the HUD. |
 | 4.2.0 | **Liner R2** — our own default engine: bundled NNUE core with a 2.5 s think budget (2000 ms floor), opponent-move prediction in the HUD, trained per-phase selector weights (`scripts/train-liner-r2.mjs`, baseline until trained on real logs), Liner logo in the popup. Board study notes in `docs/liner-r2.md`. |
 | 4.1.5 | Full-strength own-turn analysis (no depth downshift); stealth timing fatigue drift + ±8% move-time noise; self-training per-engine accuracy picker; viewer-only overlay, no opponent prediction rendered; `window.__chessAiTraining` inspection hook. |
