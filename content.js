@@ -1411,7 +1411,21 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     return clockObserved ? false : null;
   }
 
-  async function revertLocalMove(reason) {
+  // undo a local-only slide, but ONLY when the board still shows exactly that
+  // slide (from empty, our piece on to). if anything else moved meanwhile -
+  // the user's own move - undoing would eat their move instead.
+  async function revertLocalMove(reason, boardEl, fromAlg, toAlg, char) {
+    if (boardEl && fromAlg && toAlg && char) {
+      const pieces = readPieces(boardEl);
+      const fromC = algebraicToCoord(fromAlg);
+      const toC = algebraicToCoord(toAlg);
+      const stillFrom = pieces.some(p => p.file === fromC.file && p.rank === fromC.rank);
+      const onTo = pieces.some(p => p.file === toC.file && p.rank === toC.rank && p.char === char);
+      if (stillFrom || !onTo) {
+        log('autoplay: skip revert - board no longer shows our local slide (' + reason + ')');
+        return;
+      }
+    }
     try {
       const r = await bgRevertMove();
       log('autoplay: reverted local-only move (' + reason + ')', r && r.path || r);
@@ -1489,7 +1503,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
           return true;
         }
         log('autoplay: board API slid the piece locally, chess.com still has', moverSide, 'to move - undoing, using real input');
-        await revertLocalMove('api not accepted');
+        await revertLocalMove('api not accepted', boardEl, fromAlg, toAlg, piece.char);
         STATE.forceDrag = true;
       } else {
         log('autoplay: isolated board API returned but the piece did not land, escalating');
@@ -1525,7 +1539,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
           return true;
         }
         log('autoplay: piece moved via', path, 'but chess.com still has', moverSide, 'to move - not a real move');
-        await revertLocalMove('injector not accepted');
+        await revertLocalMove('injector not accepted', boardEl, fromAlg, toAlg, piece.char);
         // any api path that slid without submitting is dead on this build.
         // stop crediting api paths entirely and only use real input.
         if (path && path !== 'drag') STATE.forceDrag = true;
@@ -1567,7 +1581,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
         return true;
       }
       log('autoplay: synthetic events slid the piece but the site still has', moverSide, 'to move');
-      await revertLocalMove('synthetic not accepted');
+      await revertLocalMove('synthetic not accepted', boardEl, fromAlg, toAlg, piece.char);
     }
 
     log('autoplay: FAILED after all tiers');
