@@ -955,14 +955,18 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     if (!STATE.showArrow) { clearArrows(boardEl); return; }
     clearArrows(boardEl);
     if (!pvs || !pvs.length) return;
-    // normalize scores to white-relative cp for comparison
+    // normalize scores to white-relative cp for comparison; mates rank by
+    // distance so a mate in 2 outranks a mate in 5.
     const toCp = (pv) => pv.mate !== null && pv.mate !== undefined
-      ? (pv.mate > 0 ? 10000 : -10000)
+      ? (pv.mate > 0 ? 100000 - pv.mate * 100 : -100000 - pv.mate * 100)
       : (pv.cp || 0);
     const best = toCp(pvs[0]);
+    const seen = new Set();
     pvs.slice(0, 3).forEach((pv, i) => {
       const mv = pv.moves && pv.moves[0];
       if (!mv || mv.length < 4) return;
+      if (seen.has(mv)) return; // one arrow per move
+      seen.add(mv);
       const from = mv.slice(0, 2), to = mv.slice(2, 4);
       const fc = { file: FILES.indexOf(from[0]), rank: parseInt(from[1]) - 1 };
       const tc = { file: FILES.indexOf(to[0]), rank: parseInt(to[1]) - 1 };
@@ -1491,6 +1495,20 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     if (!pvs || !pvs.length) return null;
     const rank = (i) => pvs[i] && pvs[i].moves && pvs[i].moves[0] ? pvs[i].moves[0] : null;
 
+    // mate discipline: a forced mate for us is finished, never detoured.
+    // the fastest mate is rank 1 - no human-move trigger, no coasting blunder.
+    const mateTop = pvs[0].mate;
+    if (mateTop !== null && mateTop !== undefined && mateTop > 0) {
+      log('evasion: mate in', mateTop, '- finishing at rank 1');
+      return rank(0);
+    }
+    // never step into a forced mate against us when rank 1 avoids it.
+    const losing = (i) => {
+      const m = pvs[i] && pvs[i].mate;
+      return m !== null && m !== undefined && m < 0;
+    };
+    const mateSafe = !losing(0);
+
     // --- occasional human move (every 8-15 moves) ---------------------
     STATE.humanMoveCounter = (STATE.humanMoveCounter || 0) + 1;
     if (STATE.humanMoveCounter >= STATE.nextHumanMoveAt) {
@@ -1502,7 +1520,9 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       if (lastFrom) {
         for (let i = 1; i < pvs.length && i < 6; i++) {
           const mv = rank(i);
-          if (mv && mv.slice(0, 2) === lastFrom) {
+          if (!mv) continue;
+          if (mateSafe && losing(i)) continue;
+          if (mv.slice(0, 2) === lastFrom) {
             log('evasion: human move = continue plan with', mv, '(rank', i + 1 + ')');
             return mv;
           }
@@ -1512,6 +1532,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       for (let i = 1; i < pvs.length && i < 6; i++) {
         const mv = rank(i);
         if (!mv) continue;
+        if (mateSafe && losing(i)) continue;
         const f = mv.slice(0, 2);
         const file = FILES.indexOf(f[0]);
         if (file >= 2 && file <= 5) {
@@ -1519,8 +1540,8 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
           return mv;
         }
       }
-      // preference 3: rank 3 if available, else rank 2
-      const fallback = rank(2) || rank(1) || rank(0);
+      // preference 3: rank 3 if available, else rank 2 (never a mate line)
+      const fallback = (mateSafe && losing(2)) ? (rank(1) || rank(0)) : (rank(2) || rank(1) || rank(0));
       log('evasion: human move fallback', fallback);
       return fallback;
     }
@@ -1564,6 +1585,14 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     else if (r < cut2) { chosen = rank(1) || rank(0); chosenRank = 2; }
     else { chosen = rank(2) || rank(1) || rank(0); chosenRank = 3; }
     if (!chosen) chosen = rank(0); chosenRank = chosen === rank(0) ? 1 : chosenRank;
+    // mate guard: if the pick walks into a forced mate rank 1 avoids, use rank 1.
+    if (mateSafe && chosen !== rank(0)) {
+      const pickedIdx = pvs.findIndex(p => p && p.moves && p.moves[0] === chosen);
+      if (pickedIdx > 0 && losing(pickedIdx)) {
+        log('evasion: mate guard - rejecting', chosen, 'for rank 1', rank(0));
+        chosen = rank(0); chosenRank = 1;
+      }
+    }
     log('evasion: weighted pick rank', chosenRank, '=', chosen, '(r=' + r.toFixed(2) + ')');
     return chosen;
   }
