@@ -105,6 +105,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     boardSignature: null,      // 64-cell piece map of the last settled position
     knownTurn: null,           // verified side to move for boardSignature
     lastKnownTurn: null,     // last turn detection that survived verification
+    lastPrediction: null,    // {move, side, at} most recent HUD prediction
     justPlayed: null,        // {from,to,char,moverSide,at} of our last landed move
     autoDoneSig: null,       // position autoplay already fired on - one shot per ply
     autoDoneAt: 0,           // when that one shot was taken (latch expiry)
@@ -390,6 +391,62 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
 
   function saveTrainingState() {
     try { chrome.storage.local.set({ [TRAINING_KEY]: trainingState }); } catch (_) {}
+  }
+
+  // ---- opponent-move prediction: confidence + measured hit rate ----
+  // accuracy lives in the same persistent training state: hits/misses are
+  // only counted when the side we predicted for actually made the move.
+  function predictionConfidence(pvs) {
+    if (!pvs || pvs.length < 2) return 'sure';
+    const a = pvs[0].cp, b = pvs[1].cp;
+    if (a === null || a === undefined || b === null || b === undefined) return '--';
+    const gap = Math.abs(a - b);
+    if (gap >= 150) return 'high';
+    if (gap >= 60) return 'med';
+    return 'low';
+  }
+
+  function predictionAccuracyLabel() {
+    const p = trainingState.pred;
+    const n = p ? (p.hits + p.misses) : 0;
+    if (n < 5) return '';
+    return Math.round((p.hits / n) * 100) + '%';
+  }
+
+  // score the last prediction against the move that actually landed.
+  // only counts when the mover is the side the prediction was for; otherwise
+  // the position changed because of our own move and the prediction is moot.
+  function recordPredictionOutcome(boardEl, turnNow) {
+    const lp = STATE.lastPrediction;
+    if (!lp || !lp.move || lp.move.length < 4) return;
+    STATE.lastPrediction = null;
+    if (Date.now() - (lp.at || 0) > 120000) return;
+    const key = lastMoveHighlightKey(boardEl);
+    if (!key) return; // no verifiable last move: do not invent a miss
+    const mover = turnNow === 'w' ? 'b' : 'w';
+    if (lp.side && lp.side !== mover) return;
+    const predKey = [lp.move.slice(0, 2), lp.move.slice(2, 4)].sort().join('');
+    const p = trainingState.pred || (trainingState.pred = { hits: 0, misses: 0 });
+    if (predKey === key) p.hits++; else p.misses++;
+    saveTrainingState();
+    log('prediction', predKey === key ? 'HIT' : 'MISS', 'pred', lp.move, 'actual', key,
+      'rate', predictionAccuracyLabel() || '(n<5)');
+  }
+
+  // write the Predict row: move · confidence · measured accuracy.
+  function updatePredictionField(pvs, ourTurn, turn) {
+    if (!STATE.showPrediction) { setField('pred', '--'); return; }
+    let predictedMove = null;
+    if (!ourTurn && pvs && pvs[0] && pvs[0].moves && pvs[0].moves[0]) {
+      predictedMove = pvs[0].moves[0]; // their turn: PV[0] is their best move
+    } else if (ourTurn && pvs && pvs[0] && pvs[0].moves && pvs[0].moves[1]) {
+      predictedMove = pvs[0].moves[1]; // our turn: their likely reply
+    }
+    if (!predictedMove || predictedMove.length < 4) { setField('pred', '--'); return; }
+    const conf = predictionConfidence(pvs);
+    const acc = predictionAccuracyLabel();
+    setField('pred', predictedMove.slice(0, 2) + '-' + predictedMove.slice(2, 4) + ' · ' + conf + (acc ? ' · ' + acc : ''));
+    STATE.lastPrediction = { move: predictedMove, side: turn, at: Date.now() };
   }
 
   // called with a {fen, chosenUci, rank, cpChosen, cpBest, evalGiven, phase, engineId} record.
@@ -1816,6 +1873,8 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     // Simplest robust check: the engine will return a move; we verify it matches the turn.
     // If not, flip the turn and rebuild the FEN. This is done after engine returns.
     if (fen === STATE.lastFen) return;
+    // a new position means the previous prediction can be scored now.
+    recordPredictionOutcome(boardEl, turn);
     STATE.lastFen = fen;
     // CRITICAL: cancel any pending autoplay whenever position changes.
     // the old timer was for the OLD position and is now stale.
@@ -2002,18 +2061,9 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       syncBoardState(currentPieces, turn);
       // OPPONENT PREDICTION (HUD text only, never drawn as an arrow): ply 2
       // of the best line is their most likely reply to our best move; on
-      // their turn PV[0] is their best move. Arrows stay viewer-only above.
-      if (STATE.showPrediction) {
-        let predictedMove = null;
-        if (!isOurTurn && result.pvs && result.pvs[0] && result.pvs[0].moves && result.pvs[0].moves[0]) {
-          predictedMove = result.pvs[0].moves[0];
-        } else if (isOurTurn && result.pvs && result.pvs[0] && result.pvs[0].moves && result.pvs[0].moves[1]) {
-          predictedMove = result.pvs[0].moves[1];
-        }
-        setField('pred', predictedMove && predictedMove.length >= 4 ? predictedMove.slice(0, 2) + '-' + predictedMove.slice(2, 4) : '--');
-      } else {
-        setField('pred', '--');
-      }
+      // their turn PV[0] is their best move. Confidence from the PV1-PV2
+      // eval gap, plus the measured hit rate once 5+ predictions scored.
+      updatePredictionField(result.pvs, isOurTurn, turn);
       // RE-CHECK shouldShowArrows here, in case setting changed during search
       const stillShowArrows = STATE.showArrow && (!STATE.arrowsOnlyMyTurn || analysisMode || (turn === determineAutoSide(flipped)));
       if (stillShowArrows) {
@@ -2147,7 +2197,8 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     nextHumanMoveAt: 8 + Math.floor(Math.random() * 8),
     tabHidden: false,
     tabResumeAt: 0,
-    lastAutoMoveFrom: null
+    lastAutoMoveFrom: null,
+    lastPrediction: null
   };
   chrome.storage.sync.get(DEFAULTS, (s) => {
     Object.assign(STATE, s);
