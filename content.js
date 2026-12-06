@@ -783,8 +783,23 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
         handleEngineLine(line);
       };
       adapter.onerror = (err) => {
-        log('engine error', err && err.message || err);
-        setStatus('engine err', '#ff5555');
+        const why = err && err.message || err;
+        log('engine error', why);
+        setStatus('engine crashed, restarting', '#ff5555');
+        // a stockfish abort (illegal position, wasm exit) kills the whole
+        // worker. drop it and re-arm so the next pass boots a fresh one
+        // instead of posting into a dead worker forever. de-dupe: the worker
+        // error and the engineerror line both fire for one crash.
+        if (Date.now() - (STATE._engineRestartAt || 0) < 2000) return;
+        STATE._engineRestartAt = Date.now();
+        // remember what crashed: re-searching the same FEN would boot and kill
+        // the worker in a loop. thinkWithDepth skips a recently crashed FEN.
+        STATE._crashedFen = { fen: activeSearchFen, at: Date.now() };
+        setTimeout(() => {
+          restartEngine();
+          STATE.lastFen = null;
+          schedule();
+        }, 300);
       };
       adapter.start();
     } catch (e) {
@@ -2148,6 +2163,11 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     return new Promise((resolve) => {
       const v = validateFen(fen);
       if (!v.ok) { log('search skipped: invalid fen (' + v.why + ')', fen); resolve(null); return; }
+      const cf = STATE._crashedFen;
+      if (cf && cf.fen === fen && Date.now() - cf.at < 10000) {
+        log('search skipped: this fen crashed the engine recently', fen);
+        resolve(null); return;
+      }
       if (!STATE.engine || !STATE.engineReady) { resolve(null); return; }
       // CRITICAL: if the engine is still thinking from a previous search, we MUST
       // drain the stale bestmove before starting a new one. stop, then POLL for
