@@ -553,6 +553,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
+  // lichess cloud-eval from the service worker: a content script's fetch is
+  // subject to the page's CORS policy (chess.com blocks lichess), while the
+  // worker's fetch is covered by the extension's host permissions.
+  if (msg.type === 'CLOUD_EVAL') {
+    fetch('https://lichess.org/api/cloud-eval?fen=' + encodeURIComponent(String(msg.fen || '')), {
+      headers: { Accept: 'application/json' }
+    }).then(r => (r.ok ? r.json() : null))
+      .then(d => sendResponse({ ok: true, data: d }))
+      .catch(e => sendResponse({ ok: false, err: String(e && e.message || e) }));
+    return true; // async
+  }
+
   sendResponse({ ok: false, err: 'unknown type' });
 });
 

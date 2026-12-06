@@ -759,6 +759,20 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
   // ============================================================
   async function cloudEval(fen) {
     try {
+      // prefer the service worker: page CORS blocks lichess on chess.com,
+      // the worker is covered by the extension's host permissions.
+      if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
+        const resp = await new Promise((resolve) => {
+          try {
+            chrome.runtime.sendMessage({ type: 'CLOUD_EVAL', fen }, (r) => {
+              if (chrome.runtime.lastError) resolve(null);
+              else resolve(r || null);
+            });
+          } catch (_) { resolve(null); }
+        });
+        const d = resp && resp.ok ? resp.data : null;
+        return d && d.pvs && d.pvs.length ? d : null;
+      }
       const url = 'https://lichess.org/api/cloud-eval?fen=' + encodeURIComponent(fen);
       const r = await fetch(url);
       if (!r.ok) return null;
