@@ -221,6 +221,19 @@
     border-top: 1px solid rgba(255,255,255,0.05);
   }
   .footer b { color: #00f5d4; }
+  .u-btn {
+    background: linear-gradient(135deg, #00f5d4, #00bbf9);
+    color: #0a0e1a;
+    border: none;
+    border-radius: 6px;
+    padding: 4px 10px;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .u-btn:hover { filter: brightness(1.1); }
+  .u-btn:active { transform: translateY(1px); }
 </style>
 </head>
 <body>
@@ -252,6 +265,15 @@
       <div class="bridge-missing" id="bridgeNote" style="display:none">
         Needs the native binary + <b>bridge/uci-bridge.js</b> running. Missing engine automatically falls back to the bundled Stockfish 19 Lite.
       </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">Updates</div>
+      <div class="row"><label>Version</label><b id="updaterCurrent" style="font-size:11px">--</b></div>
+      <div class="row"><label>Status</label><span id="updaterStatus" style="font-size:11px;color:#9aa4ba">--</span></div>
+      <div class="row"><label>Check for updates</label><button id="updaterCheck" class="u-btn">Check now</button></div>
+      <div class="row" id="updaterDownloadRow" style="display:none"><label>Update ready</label><button id="updaterDownload" class="u-btn">Download</button></div>
+      <div class="hint" id="updaterNote" style="display:none"></div>
     </div>
 
     <div class="section">
@@ -287,6 +309,7 @@
   </div>
   <div class="footer">Powered by <b>Liner R2 + 5 UCI engines</b> · GPL-3.0</div>
   <script src="engines/registry.js"></script>
+  <script src="updater.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>
