@@ -466,19 +466,45 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       'rate', predictionAccuracyLabel() || '(n<5)');
   }
 
-  // write the Predict row: move · confidence · measured accuracy.
+  // softmax over the top PVs: rank order gives the engine's best move, but
+  // the opponent's real choice spreads across the top few. temperature
+  // 120 cp approximates a strong-but-human spread (Maia-style, cheap).
+  function predictFromPvs(pvs) {
+    if (!pvs || !pvs.length) return null;
+    const T = 120;
+    const scored = [];
+    pvs.slice(0, 6).forEach((pv) => {
+      const mv = pv.moves && pv.moves[0];
+      if (!mv || mv.length < 4) return;
+      const cp = pv.mate !== null && pv.mate !== undefined
+        ? (pv.mate > 0 ? 100000 - pv.mate * 100 : -100000 - pv.mate * 100)
+        : (pv.cp || 0);
+      scored.push({ move: mv, cp });
+    });
+    if (!scored.length) return null;
+    const max = Math.max.apply(null, scored.map(s => s.cp));
+    const ex = scored.map(s => ({ move: s.move, w: Math.exp((s.cp - max) / T) }));
+    const sum = ex.reduce((n, s) => n + s.w, 0) || 1;
+    const ranked = ex.map(s => ({ move: s.move, prob: s.w / sum })).sort((a, b) => b.prob - a.prob);
+    return { best: ranked[0].move, prob: ranked[0].prob, top: ranked.slice(0, 3) };
+  }
+
+  // write the Predict row: move · probability · confidence · measured accuracy.
   function updatePredictionField(pvs, ourTurn, turn) {
     if (!STATE.showPrediction) { setField('pred', '--'); return; }
     let predictedMove = null;
-    if (!ourTurn && pvs && pvs[0] && pvs[0].moves && pvs[0].moves[0]) {
-      predictedMove = pvs[0].moves[0]; // their turn: PV[0] is their best move
-    } else if (ourTurn && pvs && pvs[0] && pvs[0].moves && pvs[0].moves[1]) {
-      predictedMove = pvs[0].moves[1]; // our turn: their likely reply
+    let prob = null;
+    if (!ourTurn) {
+      const p = predictFromPvs(pvs);
+      if (p) { predictedMove = p.best; prob = p.prob; }
+    } else if (pvs && pvs[0] && pvs[0].moves && pvs[0].moves[1]) {
+      predictedMove = pvs[0].moves[1]; // their likely reply to our best move
     }
     if (!predictedMove || predictedMove.length < 4) { setField('pred', '--'); return; }
     const conf = predictionConfidence(pvs);
     const acc = predictionAccuracyLabel();
-    setField('pred', predictedMove.slice(0, 2) + '-' + predictedMove.slice(2, 4) + ' · ' + conf + (acc ? ' · ' + acc : ''));
+    const probTxt = prob !== null ? ' ' + Math.round(prob * 100) + '%' : '';
+    setField('pred', predictedMove.slice(0, 2) + '-' + predictedMove.slice(2, 4) + probTxt + ' · ' + conf + (acc ? ' · ' + acc : ''));
     STATE.lastPrediction = { move: predictedMove, side: turn, at: Date.now() };
   }
 
@@ -680,7 +706,9 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       const m = (sq.className || '').match(/square-(\d)(\d)/);
       if (m) names.push(FILES[parseInt(m[1]) - 1] + m[2]);
     }
-    return names.length >= 2 ? names.sort().join('') : null;
+    // castling paints 3+ squares; the prediction key is always one move (two
+    // squares), so extra highlights must not corrupt the comparison.
+    return names.length >= 2 ? names.slice(0, 2).sort().join('') : null;
   }
 
   // which colour is the user? bottom player if the username matches the
@@ -2055,7 +2083,10 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       if (useFastPath) {
         STATE.engine.postMessage('setoption name MultiPV value 5');
       } else {
-        STATE.engine.postMessage('setoption name MultiPV value ' + STATE.multiPV);
+        // wider spread when the opponent may move next: more candidates feed
+        // the softmax predictor. analysis board predicts both sides, so 5 too.
+        const mpv = (analysisMode || !isOurTurn) ? Math.max(STATE.multiPV, 5) : STATE.multiPV;
+        STATE.engine.postMessage('setoption name MultiPV value ' + mpv);
       }
       // LIVE UPDATE callback: render arrows as info arrives, not just at bestmove.
       // this gives sub-100ms arrow appearance instead of waiting for depth 14.
@@ -2064,6 +2095,8 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
         const liveAutoSide = determineAutoSide(flipped);
         const liveIsOurTurn = analysisMode || (turn === liveAutoSide);
         const liveShouldShow = STATE.showArrow && (!STATE.arrowsOnlyMyTurn || liveIsOurTurn);
+        // keep the Predict row live too - it is text, never an arrow
+        if (info.pvs && info.pvs.length) updatePredictionField(info.pvs, liveIsOurTurn, turn);
         if (liveShouldShow && info.pvs && info.pvs.length && info.pvs[0].moves && info.pvs[0].moves[0]) {
           // verify the live move is for the correct side before drawing
           if (verifyMoveForSide(info.pvs[0].moves[0], pieces, turn)) {
