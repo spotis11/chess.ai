@@ -426,6 +426,31 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     try { chrome.storage.local.set({ [TRAINING_KEY]: trainingState }); } catch (_) {}
   }
 
+  // fresh game / reload: every one-shot latch from the previous match must
+  // die here or the first moves of the new game get eaten by old state
+  // (autoDoneSig blocks the first position, justPlayed flips a turn that
+  // never happened, a pending autoplay timer fires on the old board).
+  function resetGameState() {
+    totalPlies = 0;
+    trainingLog.length = 0;
+    STATE.justPlayed = null;
+    STATE.autoDoneSig = null;
+    STATE.autoDoneAt = 0;
+    STATE.autoRetry = 0;
+    STATE.lastPrediction = null;
+    STATE.lastArrow = null;
+    STATE.humanMoveCounter = 0;
+    STATE.nextHumanMoveAt = 8 + Math.floor(Math.random() * 8);
+    STATE.lastAutoMoveFrom = null;
+    STATE._crashedFen = null;
+    STATE._lastPlies = null;
+    if (STATE.pendingAutoMove) {
+      clearTimeout(STATE.pendingAutoMove);
+      STATE.pendingAutoMove = null;
+    }
+    log('new game detected - per-game state reset');
+  }
+
   // ---- opponent-move prediction: confidence + measured hit rate ----
   // accuracy lives in the same persistent training state: hits/misses are
   // only counted when the side we predicted for actually made the move.
@@ -601,9 +626,8 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       return next;
     }
     if (isStartPosition(pieces)) {
-      // fresh game / reload back to the starting array: reset ply + training.
-      totalPlies = 0;
-      trainingLog.length = 0;
+      // fresh game / reload back to the starting array: reset every latch.
+      resetGameState();
       syncBoardState(pieces, 'w');
       return 'w';
     }
@@ -2022,6 +2046,16 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       }
       boardEl = settledEl;
       pieces = settledPieces;
+    }
+    // a shrinking move list means a new game loaded under the same tab -
+    // reset latches even when the first position we see is already mid-game.
+    // (skipped on the analysis board, where rewinding is normal)
+    if (!isAnalysisBoard()) {
+      const pliesNow = moveListPlies();
+      if (pliesNow !== null) {
+        if (STATE._lastPlies != null && pliesNow < STATE._lastPlies) resetGameState();
+        STATE._lastPlies = pliesNow;
+      }
     }
     const flipped = isFlipped(boardEl);
     // analysis sandbox: both sides are "ours" for display; no autoplay.
