@@ -7,7 +7,7 @@ const DEFAULTS = {
   enabled: true, depth: 22, multiPV: 3,
   skillLevel: 20, useEloLimit: false, elo: 1500,
   useCloudEval: true, showArrow: true, showEval: true,
-  showPrediction: true, arrowsOnlyMyTurn: true,
+  showPrediction: true, arrowsOnlyMyTurn: true, keepArrowOnOpponentTurn: true,
   autoplay: false, autoplayMinDelay: 0, autoplayMaxDelay: 0,
   autoplaySide: 'auto', autoplayDepth: 8,
   engineId: REG ? REG.DEFAULT_ENGINE : 'stockfish19lite',
@@ -16,7 +16,7 @@ const DEFAULTS = {
 };
 
 const KEYS = Object.keys(DEFAULTS);
-const TOGGLE_KEYS = ['enabled','showArrow','arrowsOnlyMyTurn','showEval','showPrediction','useCloudEval','useEloLimit','autoplay'];
+const TOGGLE_KEYS = ['enabled','showArrow','arrowsOnlyMyTurn','keepArrowOnOpponentTurn','showEval','showPrediction','useCloudEval','useEloLimit','autoplay'];
 
 // live copy of storage; engine option edits merge into this
 let state = Object.assign({}, DEFAULTS);

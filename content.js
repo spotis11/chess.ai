@@ -106,6 +106,8 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     knownTurn: null,           // verified side to move for boardSignature
     lastKnownTurn: null,     // last turn detection that survived verification
     lastPrediction: null,    // {move, side, at} most recent HUD prediction
+    keepArrowOnOpponentTurn: true, // keep the arrow visible through their move
+    lastArrow: null,         // {pvs, flipped, at} last drawn viewer arrow
     justPlayed: null,        // {from,to,char,moverSide,at} of our last landed move
     autoDoneSig: null,       // position autoplay already fired on - one shot per ply
     autoDoneAt: 0,           // when that one shot was taken (latch expiry)
@@ -1035,29 +1037,49 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     const a = center(fromCoord), b = center(toCoord);
     const ns = 'http://www.w3.org/2000/svg';
     const col = color || 'rgba(20,200,60,1)';
-    const line = document.createElementNS(ns, 'line');
-    line.setAttribute('x1', a.x); line.setAttribute('y1', a.y);
-    line.setAttribute('x2', b.x); line.setAttribute('y2', b.y);
-    line.setAttribute('stroke', col);
-    line.setAttribute('stroke-width', Math.max(6, sq * 0.18));
-    line.setAttribute('stroke-linecap', 'round');
-    line.setAttribute('opacity', opacity);
-    layer.appendChild(line);
     const ang = Math.atan2(b.y - a.y, b.x - a.x);
-    const hl = sq * 0.42;
-    const p1 = { x: b.x - hl * Math.cos(ang - 0.4), y: b.y - hl * Math.sin(ang - 0.4) };
-    const p2 = { x: b.x - hl * Math.cos(ang + 0.4), y: b.y - hl * Math.sin(ang + 0.4) };
+    // arrowhead: a proper triangle whose base sits on the shaft, so the line
+    // ends under the head instead of poking out past the tip.
+    const headLen = Math.min(sq * 0.5, Math.max(10, sq * 0.38));
+    const headHalf = Math.max(7, sq * 0.24);
+    const base = { x: b.x - headLen * Math.cos(ang), y: b.y - headLen * Math.sin(ang) };
+    const p1 = { x: base.x - headHalf * Math.sin(ang), y: base.y + headHalf * Math.cos(ang) };
+    const p2 = { x: base.x + headHalf * Math.sin(ang), y: base.y - headHalf * Math.cos(ang) };
+    const shaftW = Math.max(5, sq * 0.15);
+
+    const addLine = (x2, y2, stroke, width, extraOpacity) => {
+      const line = document.createElementNS(ns, 'line');
+      line.setAttribute('x1', a.x); line.setAttribute('y1', a.y);
+      line.setAttribute('x2', x2); line.setAttribute('y2', y2);
+      line.setAttribute('stroke', stroke);
+      line.setAttribute('stroke-width', width);
+      line.setAttribute('stroke-linecap', 'round');
+      line.setAttribute('opacity', Math.max(0, opacity * (extraOpacity === undefined ? 1 : extraOpacity)));
+      layer.appendChild(line);
+    };
+    // dark halo first: keeps the arrow readable on light board themes.
+    addLine(base.x, base.y, 'rgba(0,0,0,0.55)', shaftW + Math.max(3, sq * 0.06));
+    addLine(base.x, base.y, col, shaftW);
+    // thin bright core down the shaft - reads sharper at a glance.
+    addLine(base.x, base.y, 'rgba(255,255,255,0.35)', Math.max(1.5, shaftW * 0.3));
+
     const poly = document.createElementNS(ns, 'polygon');
     poly.setAttribute('points', `${b.x},${b.y} ${p1.x},${p1.y} ${p2.x},${p2.y}`);
     poly.setAttribute('fill', col);
+    poly.setAttribute('stroke', 'rgba(0,0,0,0.45)');
+    poly.setAttribute('stroke-width', Math.max(1, sq * 0.02));
+    poly.setAttribute('stroke-linejoin', 'round');
     poly.setAttribute('opacity', opacity);
     layer.appendChild(poly);
   }
 
-  function renderArrows(boardEl, pvs, flipped) {
+  function renderArrows(boardEl, pvs, flipped, dim) {
     if (!STATE.showArrow) { clearArrows(boardEl); return; }
     clearArrows(boardEl);
     if (!pvs || !pvs.length) return;
+    if (!dim) STATE.lastArrow = { pvs: pvs.slice(0, 3), flipped, at: Date.now() };
+    // dim = replay while the opponent is to move (kept on screen, softened)
+    const mul = dim ? 0.45 : 1;
     // normalize scores to white-relative cp for comparison; mates rank by
     // distance so a mate in 2 outranks a mate in 5.
     const toCp = (pv) => pv.mate !== null && pv.mate !== undefined
@@ -1083,8 +1105,29 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       else if (diff > 0.5) op = 0.70;
       else op = 0.85;
       const color = i === 0 ? 'rgba(20,200,60,1)' : 'rgba(80,160,255,1)';
-      drawArrow(boardEl, fc, tc, flipped, op, color);
+      drawArrow(boardEl, fc, tc, flipped, op * mul, color);
     });
+  }
+
+  // bot games: chess.com's own bot opponents, where the arrow should stay at
+  // full strength through their turn. detected by path or bot markers.
+  function isBotGame() {
+    try {
+      if (typeof location !== 'undefined' && /\/play\/(computer|bot)|\/computer\//.test(location.pathname)) return true;
+      return !!document.querySelector('.computer-icon, .bot-avatar, [class*="bot-icon"], .player-bot');
+    } catch (_) { return false; }
+  }
+
+  // keep the last viewer arrow on screen while the opponent thinks instead of
+  // blinking it off the moment the turn flips. bot games keep it bright; real
+  // games dim it. expires so a stale arrow never haunts the board.
+  function renderCachedArrow(boardEl) {
+    const la = STATE.lastArrow;
+    if (!boardEl || !STATE.keepArrowOnOpponentTurn || !la || Date.now() - la.at > 45000) {
+      clearArrows(boardEl);
+      return;
+    }
+    renderArrows(boardEl, la.pvs, la.flipped, !isBotGame());
   }
 
   // ============================================================
@@ -1938,8 +1981,8 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       STATE.pendingAutoMove = null;
       log('autoplay: cancelled stale timer (position changed)');
     }
-    // always clear stale arrows when position changes
-    clearArrows(boardEl);
+    // arrows are replaced by the render paths below; the cached viewer arrow
+    // survives the turn flip (renderCachedArrow) instead of blinking off.
     log('fen', fen, 'pieces', pieces.length, 'turn', turn, 'flipped', flipped, 'autoplay', STATE.autoplay);
     ensurePanel();
     setStatus('loading', '#ffd166');
@@ -1972,7 +2015,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
         if (shouldShowArrows) {
           renderArrows(boardEl, pvs, flipped);
         } else {
-          clearArrows(boardEl);
+          renderCachedArrow(boardEl);
         }
         setStatus('idle', '#6cf36c');
         if (!analysisMode && isOurTurn && pvs[0].moves && pvs[0].moves[0]) {
@@ -1996,7 +2039,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     const shouldShowArrows = STATE.showArrow && (!STATE.arrowsOnlyMyTurn || isOurTurn);
     log('arrow decision: showArrow=' + STATE.showArrow, 'arrowsOnlyMyTurn=' + STATE.arrowsOnlyMyTurn, 'isOurTurn=' + isOurTurn, 'autoSide=' + autoSide, 'turn=' + turn, '-> shouldShow=' + shouldShowArrows, 'depth=' + thinkDepth);
     if (!shouldShowArrows) {
-      clearArrows(boardEl);
+      renderCachedArrow(boardEl);
     }
     setStatus(useFastPath ? 'analyzing (instant)' : 'analyzing (max)', '#ffd166');
     loadEngine(async () => {
@@ -2096,7 +2139,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
         const correctedShouldShowArrows = STATE.showArrow && (!STATE.arrowsOnlyMyTurn || correctedIsOurTurn);
         log('corrected arrow decision: shouldShow=' + correctedShouldShowArrows, 'isOurTurn=' + correctedIsOurTurn);
         if (!correctedShouldShowArrows) {
-          clearArrows(boardEl);
+          renderCachedArrow(boardEl);
           setField('best', best.slice(0,2) + '-' + best.slice(2,4));
           setField('src', engineTag() + ' (corrected)');
           setStatus('idle', '#6cf36c');
@@ -2130,8 +2173,8 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
           drawArrow(boardEl, fc, tc, flipped, 0.85, 'rgba(20,200,60,1)');
         }
       } else {
-        // explicitly clear - don't leave old arrows
-        clearArrows(boardEl);
+        // keep the last viewer arrow through the opponent's turn
+        renderCachedArrow(boardEl);
       }
       // only autoplay on our turn, never in the analysis sandbox
       if (!analysisMode && isOurTurn) {
@@ -2260,7 +2303,9 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     tabHidden: false,
     tabResumeAt: 0,
     lastAutoMoveFrom: null,
-    lastPrediction: null
+    lastPrediction: null,
+    keepArrowOnOpponentTurn: true,
+    lastArrow: null
   };
   chrome.storage.sync.get(DEFAULTS, (s) => {
     Object.assign(STATE, s);
