@@ -1751,10 +1751,14 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
   function computeDelay(pvs, fen) {
     const mn = STATE.autoplayMinDelay | 0;
     const mx = STATE.autoplayMaxDelay | 0;
-    const fatigue = fatigueMultiplier();
-    if (mn > 0 && mx > 0 && mx >= mn) {
-      return Math.max(350, jitterMs(Math.round((mn + Math.random() * (mx - mn)) * fatigue)));
+    // explicit range wins - including 0/0, which means instant. no floor, no
+    // spike, no fatigue, no jitter: the numbers in the popup are the schedule.
+    // (auto timing only applies when the range is invalid, max < min)
+    if (mx >= mn && mx >= 0) {
+      const span = mx - mn;
+      return span > 0 ? Math.round(mn + Math.random() * span) : mn;
     }
+    const fatigue = fatigueMultiplier();
     if (Math.random() < 0.06) {
       const tank = Math.round(6000 + Math.random() * 9000);
       log('timing: deep-think spike', tank, 'ms');
