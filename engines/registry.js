@@ -235,7 +235,7 @@
       engine: 'stockfish',
       protocol: 'uci',
       requiresBridge: false,
-      thinkMs: 2500,
+      thinkMs: 1200,
       supportsMovetime: true,
       files: {
         js: 'stockfish.js',

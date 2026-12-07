@@ -34,11 +34,11 @@ One timing note: pieces render a beat after the board element appears
    (chess.com sends no COOP/COEP, so `SharedArrayBuffer` threads are
    unavailable in-page). Same core as the fallback engine; Liner R2 is the
    *configure-and-budget layer* on top, not a rebranded binary.
-2. **Budget** — every search runs `go depth <STATE.depth> movetime 2500`
-   (registry `thinkMs: 2500`, hard floor 2000 ms enforced in
-   `linerMovetimeMs()`). Depth 22 is the ceiling; the 2.5 s movetime is
-   the binding cap on most positions, so a think is never instant and
-   never runs away for 10–20 s on a changing board. MultiPV 5 on our
+2. **Budget** — every search runs `go depth <STATE.depth> movetime 1200`
+   (registry `thinkMs: 1200`, hard floor 600 ms enforced in
+   `linerMovetimeMs()`). Depth 22 is the ceiling; the 1.2 s movetime is
+   the binding cap on most positions, so a think is fast but never
+   instant, never a runaway on a changing board. MultiPV 5 on our
    turn (selector material), 3 on the opponent's turn.
 3. **Best move** — rank 1 of the PV list, verified against the side to
    move (`verifyMoveForSide`) and re-checked at fire time (exact position

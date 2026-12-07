@@ -2375,17 +2375,17 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
   }
 
   // Liner R2 think budget. null for other engines (their legacy caps apply).
-  // reads thinkMs from the registry spec; hard floor 2000 ms — Liner R2
-  // never answers instantly, it thinks for at least two seconds.
+  // reads thinkMs from the registry spec; hard floor 600 ms - Liner R2 always
+  // thinks briefly, never answers on the same tick as the board update.
   function linerMovetimeMs() {
     if (STATE.engineId !== 'linerR2') return null;
-    let ms = 2500;
+    let ms = 1200;
     try {
       const reg = (typeof window !== 'undefined' && window.ChessAIEngines) || globalThis.ChessAIEngines;
       const spec = reg && reg.get ? reg.get('linerR2') : null;
       if (spec && Number(spec.thinkMs) > 0) ms = Number(spec.thinkMs);
     } catch (_) {}
-    return Math.max(2000, Math.round(ms));
+    return Math.max(600, Math.round(ms));
   }
 
   // think with a specific depth (for fast autoplay path)
