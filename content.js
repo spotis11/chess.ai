@@ -1261,9 +1261,13 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       const bottom = document.querySelector('.player-bottom, .board-player-default--bottom, .clock-bottom');
       const top = document.querySelector('.player-top, .board-player-default--top, .clock-top');
       if (!bottom || !top) return null;
-      const hasBot = (el) => !!(el && el.querySelector(
-        '.computer-icon, .bot-avatar, [class*="bot-icon"], .player-bot, [class*="computer-avatar"]'
-      ));
+      const hasBot = (el) => {
+        if (!el) return false;
+        if (el.querySelector('.computer-icon, .bot-avatar, [class*="bot-icon"], .player-bot, [class*="computer-avatar"]')) return true;
+        // some bot rows carry no icon class - the displayed name does
+        const txt = (el.textContent || '').toLowerCase();
+        return /\bbot\b|computer/.test(txt);
+      };
       const bottomBot = hasBot(bottom);
       const topBot = hasBot(top);
       if (bottomBot === topBot) return null; // both or neither: no signal
