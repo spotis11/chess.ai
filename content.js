@@ -1067,29 +1067,51 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     return STATE.engineName || STATE.engineId || 'engine';
   }
 
+  // the arrow layer lives on document.body as a fixed overlay anchored to the
+  // board's rect. appending the SVG inside the board breaks when chess.com's
+  // board is a plain wrapper DIV (not position:relative): the layer positions
+  // against another ancestor and disappears under the pieces.
+  let _arrowBoardEl = null;
+  function repositionArrowLayer() {
+    const layer = document.getElementById('unc-arrow-layer');
+    const boardEl = _arrowBoardEl || getBoardEl();
+    if (!layer || !boardEl) return;
+    const r = boardEl.getBoundingClientRect();
+    layer.style.left = r.left + 'px';
+    layer.style.top = r.top + 'px';
+    layer.style.width = r.width + 'px';
+    layer.style.height = r.height + 'px';
+  }
+  window.addEventListener('scroll', repositionArrowLayer, { passive: true });
+  window.addEventListener('resize', repositionArrowLayer, { passive: true });
+
   function ensureArrowLayer(boardEl) {
-    let layer = boardEl.querySelector(':scope > .unc-arrow-layer');
+    _arrowBoardEl = boardEl || _arrowBoardEl;
+    let layer = document.getElementById('unc-arrow-layer');
     if (!layer) {
+      // drop a legacy in-board layer if an older build left one
+      const old = boardEl && boardEl.querySelector(':scope > .unc-arrow-layer');
+      if (old) old.remove();
       layer = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      layer.setAttribute('id', 'unc-arrow-layer');
       layer.setAttribute('class', 'unc-arrow-layer');
-      // VIEWER-ONLY overlay. this SVG is the ONLY DOM injected into the board
-      // element, and it is pointer-events:none, aria-hidden, inert. no style
-      // is ever applied to the board or its children, no event listener is
-      // attached to page nodes, no page attribute is written. the overlay
-      // cannot change page behavior or styling or leak a second-device signal
-      // to anti-cheat. only this local viewer sees it.
-      layer.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:9999;';
+      // VIEWER-ONLY overlay: inert, aria-hidden, pointer-events none. it never
+      // touches the page's own nodes, styles or listeners.
       layer.setAttribute('aria-hidden', 'true');
-      layer.setAttribute('data-unc-overlay', 'viewer-only');
       layer.setAttribute('inert', '');
-      boardEl.appendChild(layer);
+      layer.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483647;overflow:visible;';
+      document.body.appendChild(layer);
     }
+    repositionArrowLayer();
     return layer;
   }
   function clearArrows(boardEl) {
-    if (!boardEl) return;
-    const layer = boardEl.querySelector(':scope > .unc-arrow-layer');
+    const layer = document.getElementById('unc-arrow-layer');
     if (layer) layer.innerHTML = '';
+    if (boardEl) {
+      const legacy = boardEl.querySelector(':scope > .unc-arrow-layer');
+      if (legacy) legacy.innerHTML = '';
+    }
   }
   function drawArrow(boardEl, fromCoord, toCoord, flipped, opacity, color) {
     const layer = ensureArrowLayer(boardEl);
