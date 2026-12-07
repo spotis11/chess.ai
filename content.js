@@ -1086,10 +1086,19 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
   // board's rect. appending the SVG inside the board breaks when chess.com's
   // board is a plain wrapper DIV (not position:relative): the layer positions
   // against another ancestor and disappears under the pieces.
+  // the element that is actually the 8x8 playing surface. getBoardEl() can
+  // return a wrapper div (board-layout-chessboard) before the inner board
+  // renders; arrows must measure the surface, not the wrapper.
+  function boardSurfaceEl(boardEl) {
+    const el = boardEl || getBoardEl();
+    if (!el) return null;
+    return el.querySelector('wc-chess-board, chess-board') || el;
+  }
+
   let _arrowBoardEl = null;
   function repositionArrowLayer() {
     const layer = document.getElementById('unc-arrow-layer');
-    const boardEl = _arrowBoardEl || getBoardEl();
+    const boardEl = boardSurfaceEl(_arrowBoardEl);
     if (!layer || !boardEl) return;
     const r = boardEl.getBoundingClientRect();
     layer.style.left = r.left + 'px';
@@ -1130,7 +1139,8 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
   }
   function drawArrow(boardEl, fromCoord, toCoord, flipped, opacity, color) {
     const layer = ensureArrowLayer(boardEl);
-    const rect = boardEl.getBoundingClientRect();
+    const surface = boardSurfaceEl(boardEl) || boardEl;
+    const rect = surface.getBoundingClientRect();
     const sq = Math.min(rect.width, rect.height) / 8;
     function center(c) {
       const f = flipped ? 7 - c.file : c.file;
