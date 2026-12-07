@@ -108,6 +108,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     lastPrediction: null,    // {move, side, at} most recent HUD prediction
     keepArrowOnOpponentTurn: true, // keep the arrow visible through their move
     lastArrow: null,         // {pvs, flipped, at} last drawn viewer arrow
+    lockedAutoSide: null,    // resolved player side, locked per game
     justPlayed: null,        // {from,to,char,moverSide,at} of our last landed move
     autoDoneSig: null,       // position autoplay already fired on - one shot per ply
     autoDoneAt: 0,           // when that one shot was taken (latch expiry)
@@ -444,6 +445,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     STATE.lastAutoMoveFrom = null;
     STATE._crashedFen = null;
     STATE._lastPlies = null;
+    STATE.lockedAutoSide = null;
     if (STATE.pendingAutoMove) {
       clearTimeout(STATE.pendingAutoMove);
       STATE.pendingAutoMove = null;
@@ -1230,15 +1232,19 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     // auto: ask the page who the user is before trusting the flip. a manually
     // flipped board puts black at the bottom while the user is still white;
     // playing "the bottom colour" then plays the opponent's moves.
-    const detected = detectUserSide(flipped);
-    if (detected) return detected;
-    // bot games have no signed-in username to match: the bot's player row
-    // carries a computer icon, so the user is the other side. the bottom of a
-    // flipped board is NOT the user - that bug made autoplay move black
-    // while the user was playing white.
-    const botDetected = detectUserSideFromBot(flipped);
-    if (botDetected) return botDetected;
-    return flipped ? 'b' : 'w';
+    const detected = detectUserSide(flipped) || detectUserSideFromBot(flipped);
+    if (detected) {
+      STATE.lockedAutoSide = detected;
+      return detected;
+    }
+    // no confident signal: lock the flip-based guess for the game. chess.com
+    // flips the board mid-game (seen in the logs), and re-deriving let
+    // autoplay switch sides and move both colours.
+    if (STATE.lockedAutoSide) return STATE.lockedAutoSide;
+    const side = flipped ? 'b' : 'w';
+    STATE.lockedAutoSide = side;
+    log('autoplay: side locked to', side, '(no user signal)');
+    return side;
   }
 
   // bot games: computer icon on one player row identifies the bot; the user
@@ -1478,7 +1484,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     return uci;
   }
 
-  async function executeMove(boardEl, fromAlg, toAlg, flipped) {
+  async function executeMove(boardEl, fromAlg, toAlg, flipped, expectedSide) {
     log('autoplay executing', fromAlg, '->', toAlg);
 
     // SAFETY: verify the from-square actually has a piece of our color.
@@ -1498,7 +1504,10 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       setStatus('stale move aborted', '#ff5555');
       return false;
     }
-    const autoSide = determineAutoSide(flipped);
+    // use the side captured when the move was scheduled - never re-derive it
+    // here. the board flip or the player-row DOM can change during the delay,
+    // and re-deriving made autoplay own the wrong colour's piece.
+    const autoSide = expectedSide || determineAutoSide(flipped);
     const isOurPiece = (autoSide === 'w' && piece.char === piece.char.toUpperCase())
                     || (autoSide === 'b' && piece.char === piece.char.toLowerCase());
     if (!isOurPiece) {
@@ -1507,6 +1516,14 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       return false;
     }
     const moverSide = piece.char === piece.char.toUpperCase() ? 'w' : 'b';
+    // and the board must actually be waiting for that side. a stale PV or a
+    // mid-delay board change otherwise injects a move for the other colour.
+    const turnNow = resolveTurn(pieces, flipped, boardEl);
+    if (turnNow !== moverSide) {
+      log('autoplay: ABORTED - board says', turnNow, 'to move, move is for', moverSide);
+      setStatus('stale side aborted', '#ff5555');
+      return false;
+    }
     const plies0 = moveListPlies();
     log('autoplay: verified', piece.char, 'on', fromAlg, 'mover', moverSide, 'plies', plies0);
 
@@ -1926,6 +1943,13 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     }
 
     // pick the actual move via the evasion selector (NOT necessarily rank 1)
+    // first: if rank 1 is not legal for the side to move, the whole PV list is
+    // stale (board changed under the search) - abort, do not guess.
+    const pv0 = pvs[0] && pvs[0].moves && pvs[0].moves[0];
+    if (!pv0 || !verifyMoveForSide(pv0, pieces, turn)) {
+      log('autoplay: stale pvs for side', turn, '(rank 1', pv0, 'does not fit) - skipping');
+      return;
+    }
     let chosenUci = selectMoveFromPVs(pvs, pieces, turn, flipped);
     if (!chosenUci || chosenUci.length < 4) {
       log('autoplay: selector returned no move');
@@ -1995,7 +2019,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       STATE.autoDoneSig = posSig;
       STATE.autoDoneAt = Date.now();
       STATE.autoInFlight = true;
-      executeMove(boardEl2, fromAlg, toAlg, isFlipped(boardEl2)).then(ok => {
+      executeMove(boardEl2, fromAlg, toAlg, isFlipped(boardEl2), autoSide).then(ok => {
         STATE.autoInFlight = false;
         if (!ok) {
           // injector missed: retry twice with light backoff. the board may have
@@ -2471,6 +2495,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     let engineChanged = false;
     for (const k in chg) {
       STATE[k] = chg[k].newValue;
+      if (k === 'autoplaySide') STATE.lockedAutoSide = null; // re-resolve with the new setting
       if (['enabled','depth','multiPV','skillLevel','useEloLimit','elo','useCloudEval','autoplaySide','arrowsOnlyMyTurn','showPrediction','autoplayDepth'].includes(k)) needReanalyze = true;
       if (['engineId','engineOptions','bridgePort'].includes(k)) engineChanged = true;
     }
