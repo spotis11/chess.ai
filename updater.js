@@ -15,6 +15,7 @@
   const REPO = 'spotis11/chess.ai';
   const API = 'https://api.github.com/repos/' + REPO + '/releases/latest';
   const CHECK_KEY = 'updater.lastCheck';
+  const DL_KEY = 'updater.lastDownload';
   const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000; // don't hammer the API
 
   const $ = (id) => document.getElementById(id);
@@ -83,11 +84,13 @@
         );
       });
       setStatus('downloaded ' + cached.zip.name);
+      try { chrome.storage.local.set({ [DL_KEY]: { id, name: cached.zip.name, at: Date.now() } }); } catch (_) {}
+      renderApply({ id, name: cached.zip.name });
       const note = $('updaterNote');
       if (note) {
         note.style.display = 'block';
-        note.innerHTML = 'Saved to <b>Downloads/chess.ai-updates/</b>. Unzip it over your extension folder, ' +
-          'then hit <b>Reload</b> on <b>chrome://extensions</b>. The new version boots on reload.';
+        note.innerHTML = 'Saved to <b>Downloads/chess.ai-updates/</b>. Unzip it <b>over the folder you loaded</b> in chrome://extensions, ' +
+          'then hit <b>Reload</b> below (or the reload icon on the extension card). The new version boots on reload.';
       }
       return id;
     } catch (e) {
@@ -127,6 +130,16 @@
     }
   }
 
+  function renderApply(dl) {
+    const row = $('updaterApplyRow');
+    if (!row || !dl || !dl.id) return;
+    row.style.display = 'flex';
+    const show = $('updaterShow');
+    if (show) show.onclick = () => { try { chrome.downloads.show(dl.id); } catch (_) {} };
+    const reload = $('updaterReload');
+    if (reload) reload.onclick = () => { try { chrome.runtime.reload(); } catch (_) {} };
+  }
+
   function wire() {
     const checkBtn = $('updaterCheck');
     if (checkBtn) {
@@ -136,6 +149,13 @@
     }
     const dlBtn = $('updaterDownload');
     if (dlBtn) dlBtn.addEventListener('click', () => { download(); });
+    // a download from this session stays applicable: show it + offer reload
+    try {
+      chrome.storage.local.get(DL_KEY, (s) => {
+        const dl = s && s[DL_KEY];
+        if (dl && Date.now() - (dl.at || 0) < 60 * 60 * 1000) renderApply(dl);
+      });
+    } catch (_) {}
     // auto-check on open when the cache is stale
     lastCheck().then((cached) => {
       if (cached && Date.now() - (cached.checkedAt || 0) < CHECK_INTERVAL_MS) {
