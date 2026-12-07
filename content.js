@@ -479,12 +479,14 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
   function recordPredictionOutcome(boardEl, turnNow) {
     const lp = STATE.lastPrediction;
     if (!lp || !lp.move || lp.move.length < 4) return;
-    STATE.lastPrediction = null;
-    if (Date.now() - (lp.at || 0) > 120000) return;
+    if (Date.now() - (lp.at || 0) > 120000) { STATE.lastPrediction = null; return; }
     const key = lastMoveHighlightKey(boardEl);
     if (!key) return; // no verifiable last move: do not invent a miss
     const mover = turnNow === 'w' ? 'b' : 'w';
+    // not the side we predicted for yet (e.g. our own move landed) - keep the
+    // prediction alive until they actually move, it was about their next move.
     if (lp.side && lp.side !== mover) return;
+    STATE.lastPrediction = null;
     const predKey = [lp.move.slice(0, 2), lp.move.slice(2, 4)].sort().join('');
     const p = trainingState.pred || (trainingState.pred = { hits: 0, misses: 0 });
     if (predKey === key) p.hits++; else p.misses++;
@@ -532,7 +534,11 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     const acc = predictionAccuracyLabel();
     const probTxt = prob !== null ? ' ' + Math.round(prob * 100) + '%' : '';
     setField('pred', predictedMove.slice(0, 2) + '-' + predictedMove.slice(2, 4) + probTxt + ' · ' + conf + (acc ? ' · ' + acc : ''));
-    STATE.lastPrediction = { move: predictedMove, side: turn, at: Date.now() };
+    // attribute to the side the prediction is about: on our turn it is their
+    // reply, on theirs it is their move. storing `turn` mis-scored our own
+    // moves as prediction misses and dragged the measured rate down.
+    const forSide = ourTurn ? (turn === 'w' ? 'b' : 'w') : turn;
+    STATE.lastPrediction = { move: predictedMove, side: forSide, at: Date.now() };
   }
 
   // called with a {fen, chosenUci, rank, cpChosen, cpBest, evalGiven, phase, engineId} record.
