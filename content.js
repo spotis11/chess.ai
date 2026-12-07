@@ -109,6 +109,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     keepArrowOnOpponentTurn: true, // keep the arrow visible through their move
     lastArrow: null,         // {pvs, flipped, at} last drawn viewer arrow
     lockedAutoSide: null,    // resolved player side, locked per game
+    alwaysBestMove: true,    // strength-first: never detour off rank 1
     justPlayed: null,        // {from,to,char,moverSide,at} of our last landed move
     autoDoneSig: null,       // position autoplay already fired on - one shot per ply
     autoDoneAt: 0,           // when that one shot was taken (latch expiry)
@@ -1798,6 +1799,12 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       log('evasion: mate in', mateTop, '- finishing at rank 1');
       return rank(0);
     }
+    // strength-first: play the engine's best move, every move. the old
+    // rank-2/rank-3 spread exists only for disguise and is off by default now.
+    if (STATE.alwaysBestMove) {
+      log('selector: always-best on -> rank 1', rank(0));
+      return rank(0);
+    }
     // never step into a forced mate against us when rank 1 avoids it.
     const losing = (i) => {
       const m = pvs[i] && pvs[i].mate;
@@ -2485,6 +2492,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     lastAutoMoveFrom: null,
     lastPrediction: null,
     keepArrowOnOpponentTurn: true,
+    alwaysBestMove: true,
     lastArrow: null
   };
   chrome.storage.sync.get(DEFAULTS, (s) => {
