@@ -625,6 +625,18 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     const sig = piecesSignature(pieces);
     const prev = STATE.boardSignature;
     const diff = prev ? signatureDiff(prev, sig) : -1;
+    // a fresh game always wins over the delta. the start array can be reached
+    // by "unmoving" one ply (2-4 cells), which the delta branch below would
+    // otherwise read as a legal move - exactly what happened when a bot game
+    // reloaded flipped: turn stayed wrong, autoplay moved the wrong side, and
+    // the "already played this position" latch ate the new game's first move.
+    if (isStartPosition(pieces)) {
+      if (sig !== STATE.boardSignature || STATE.knownTurn !== 'w') {
+        resetGameState();
+        syncBoardState(pieces, 'w');
+      }
+      return 'w';
+    }
     if (diff === 0) return STATE.knownTurn || heuristic;
     if (diff > 0 && diff <= 4 && STATE.knownTurn) {
       const next = STATE.knownTurn === 'w' ? 'b' : 'w';
@@ -633,12 +645,6 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       STATE.lastKnownTurn = next;
       totalPlies++; // a legal ply just landed
       return next;
-    }
-    if (isStartPosition(pieces)) {
-      // fresh game / reload back to the starting array: reset every latch.
-      resetGameState();
-      syncBoardState(pieces, 'w');
-      return 'w';
     }
     STATE.boardSignature = sig;
     STATE.knownTurn = heuristic;
@@ -1254,26 +1260,38 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     return side;
   }
 
-  // bot games: computer icon on one player row identifies the bot; the user
-  // is the opposite row, mapped through the current board flip.
+  // bot games: locate the bot's element anywhere on the page and decide
+  // whether it sits above or below the board - no chess.com row class names
+  // needed (they change between builds). the user is the opposite side.
   function detectUserSideFromBot(flipped) {
     try {
-      const bottom = document.querySelector('.player-bottom, .board-player-default--bottom, .clock-bottom');
-      const top = document.querySelector('.player-top, .board-player-default--top, .clock-top');
-      if (!bottom || !top) return null;
-      const hasBot = (el) => {
-        if (!el) return false;
-        if (el.querySelector('.computer-icon, .bot-avatar, [class*="bot-icon"], .player-bot, [class*="computer-avatar"]')) return true;
-        // some bot rows carry no icon class - the displayed name does
-        const txt = (el.textContent || '').toLowerCase();
-        return /\bbot\b|computer/.test(txt);
-      };
-      const bottomBot = hasBot(bottom);
-      const topBot = hasBot(top);
-      if (bottomBot === topBot) return null; // both or neither: no signal
-      const userIsBottom = !bottomBot;
-      if (userIsBottom) return flipped ? 'b' : 'w';
-      return flipped ? 'w' : 'b';
+      const boardEl = getBoardEl();
+      if (!boardEl) return null;
+      let botEl = null;
+      const marked = document.querySelectorAll('.computer-icon, .bot-avatar, [class*="bot-icon"], .player-bot, [class*="computer-avatar"]');
+      for (const el of marked) {
+        const r = el.getBoundingClientRect();
+        if (r.height > 0 && r.width > 0) { botEl = el; break; }
+      }
+      if (!botEl) {
+        // text fallback: a short visible element naming a bot ("Hikaru-bot")
+        const all = document.querySelectorAll('a, span, div');
+        for (const el of all) {
+          const t = (el.textContent || '').trim();
+          if (!t || t.length > 40) continue;
+          if (!/\bbot\b|computer/i.test(t)) continue;
+          if (el.children.length > 0) continue; // leaf text only
+          const r = el.getBoundingClientRect();
+          if (r.height > 0 && r.width > 0) { botEl = el; break; }
+        }
+      }
+      if (!botEl) return null;
+      const br = boardEl.getBoundingClientRect();
+      const er = botEl.getBoundingClientRect();
+      const botAbove = er.top < br.top + br.height / 2;
+      // visual top is white on a normal board, black when flipped.
+      if (botAbove) return flipped ? 'b' : 'w'; // bot on top, user at bottom
+      return flipped ? 'w' : 'b';               // bot at bottom, user on top
     } catch (_) { return null; }
   }
 
@@ -2134,7 +2152,10 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     if (!isAnalysisBoard()) {
       const pliesNow = moveListPlies();
       if (pliesNow !== null) {
-        if (STATE._lastPlies != null && pliesNow < STATE._lastPlies) resetGameState();
+        // only a collapse to the beginning is a new game. a one-ply drop is
+        // the injector undoing its own local slide, not a new match - treating
+        // it as one re-locked the side mid-game.
+        if (STATE._lastPlies != null && pliesNow < STATE._lastPlies && pliesNow <= 1) resetGameState();
         STATE._lastPlies = pliesNow;
       }
     }
