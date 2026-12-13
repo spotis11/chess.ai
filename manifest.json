@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Chess AI Helper",
-  "version": "4.4.1",
+  "version": "4.4.2",
   "description": "six-engine chess helper: Liner R2 (default, 2.5s think budget), Maia 3, Stockfish 18, Komodo Dragon, Rodent IV and bundled Stockfish 19 Lite.",
   "permissions": ["storage", "activeTab", "scripting", "downloads"],
   "host_permissions": [
@@ -33,6 +33,35 @@
       "js": ["engines/registry.js", "engines/engine-manager.js", "content.js"],
       "css": ["styles.css"],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://meet.google.com/*",
+        "https://*.zoom.us/*",
+        "https://teams.microsoft.com/*",
+        "https://teams.live.com/*",
+        "https://discord.com/*",
+        "https://*.webex.com/*",
+        "https://whereby.com/*",
+        "https://*.whereby.com/*"
+      ],
+      "js": ["share-watch.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://meet.google.com/*",
+        "https://*.zoom.us/*",
+        "https://teams.microsoft.com/*",
+        "https://teams.live.com/*",
+        "https://discord.com/*",
+        "https://*.webex.com/*",
+        "https://whereby.com/*",
+        "https://*.whereby.com/*"
+      ],
+      "js": ["share-state.js"],
+      "run_at": "document_start"
     }
   ]
 }

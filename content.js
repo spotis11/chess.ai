@@ -69,7 +69,7 @@
 //    checked at fire time, and a miss retries twice with backoff. the next
 //    settled pass owns the post-move position, so it cannot double-fire.
 
-const BOARD_ASSIST_VERSION = '4.4.1';
+const BOARD_ASSIST_VERSION = '4.4.2';
 console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'background:linear-gradient(135deg,#0f2027,#203a43,#2c5364);color:#00f5d4;font-weight:bold;padding:3px 8px;border-radius:4px;font-size:13px;');
 
 (() => {
@@ -109,7 +109,6 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     keepArrowOnOpponentTurn: true, // keep the arrow visible through their move
     stealth: false,          // manual stealth: hide HUD + arrows
     stealthOnShare: true,    // auto-stealth while a screen capture is live
-    stealthHud: true,        // mirror the HUD into a private window while hidden
     lastArrow: null,         // {pvs, flipped, at} last drawn viewer arrow
     lockedAutoSide: null,    // resolved player side, locked per game
     alwaysBestMove: true,    // strength-first: never detour off rank 1
@@ -1049,7 +1048,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     const panel = document.createElement('div');
     panel.id = 'unc-board-panel';
     panel.innerHTML = `
-      <div class="ub-title">CHESS AI <span class="ub-ver">v4.4.1</span></div>
+      <div class="ub-title">CHESS AI <span class="ub-ver">v4.4.2</span></div>
       <div class="ub-body">
         <div class="ub-row"><span>Engine</span><b class="ub-engine">--</b></div>
         <div class="ub-row"><span>Eval</span><b class="ub-eval">--</b></div>
@@ -1082,12 +1081,10 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
   function setField(field, text) {
     const el = STATE.panel && STATE.panel.querySelector('.ub-' + field);
     if (el) el.textContent = text;
-    hudPush({ [field]: String(text) });
   }
   function setStatus(text, color) {
     const el = STATE.panel && STATE.panel.querySelector('.ub-state');
     if (el) { el.textContent = text; el.style.color = color || '#ffd166'; }
-    hudPush({ status: String(text), statusColor: color || '#ffd166' });
   }
   function engineTag() {
     return STATE.engineName || STATE.engineId || 'engine';
@@ -2494,74 +2491,40 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
   // ============================================================
   // body class hides the HUD + arrow layer (styles.css). the engine keeps
   // running underneath, so dropping stealth redraws on the next pass.
-  // detection: background installs a getDisplayMedia watcher in the page's
-  // MAIN world and re-dispatches DOM events we can hear from here. native
-  // apps (discord, zoom) capture outside the page, so the hotkey covers
-  // those: ctrl+shift+h flips stealth instantly, no click needed.
+  // detection: share-watch.js hooks getDisplayMedia on the meeting pages
+  // (Meet, Zoom web, Teams web, Discord web) and share-state.js writes the
+  // result to storage.local. this page listens and hides itself while a
+  // capture is live. desktop apps capture outside the browser, so the
+  // hotkey stays: ctrl+shift+h flips stealth instantly.
   let shareActive = false;
-  const hudData = {};
-  let hudTimer = null;
-  function hudPush(partial) {
-    Object.assign(hudData, partial);
-    if (hudTimer) return;
-    hudTimer = setTimeout(() => {
-      hudTimer = null;
-      try { chrome.runtime.sendMessage({ type: 'HUD_UPDATE', data: hudData }); } catch (_) {}
-    }, 200);
+  function shareIsLive(v) {
+    return !!(v && v.active && Date.now() - (v.ts || 0) < 6 * 60 * 60 * 1000);
   }
   function applyStealth(on) {
     document.body.classList.toggle('unc-stealth', !!on);
   }
   function refreshStealth() {
-    const active = !!(STATE.stealth || (STATE.stealthOnShare && shareActive));
-    applyStealth(active);
-    // the page overlay is part of the captured surface, so while it's hidden
-    // mirror the numbers into a separate window - tab/window shares don't
-    // capture other windows. whole-screen shares do, so this is best-effort.
-    try {
-      if (active && STATE.stealthHud) {
-        chrome.runtime.sendMessage({ type: 'OPEN_HUD' });
-        hudPush({});
-      } else {
-        chrome.runtime.sendMessage({ type: 'CLOSE_HUD' });
-      }
-    } catch (_) {}
+    applyStealth(STATE.stealth || (STATE.stealthOnShare && shareActive));
   }
   function setStealthPersist(on) {
     STATE.stealth = !!on;
     refreshStealth();
     try { chrome.storage.sync.set({ stealth: STATE.stealth }); } catch (_) {}
   }
-  document.addEventListener('unc-display-capture-start', () => { shareActive = true; refreshStealth(); });
-  document.addEventListener('unc-display-capture-end', () => { shareActive = false; refreshStealth(); });
-  // fallback poll: pages that attach the captured stream to a <video> expose
-  // it through srcObject even without a getDisplayMedia hook. displaySurface
-  // only exists on display captures, so a camera track never trips this.
-  setInterval(() => {
-    let live = false;
-    try {
-      for (const v of document.querySelectorAll('video')) {
-        const s = v.srcObject;
-        if (!s || !s.getVideoTracks) continue;
-        for (const t of s.getVideoTracks()) {
-          const st = t.getSettings ? t.getSettings() : null;
-          if (st && st.displaySurface) { live = true; break; }
-        }
-        if (live) break;
-      }
-    } catch (_) {}
-    if (live !== shareActive) { shareActive = live; refreshStealth(); }
-  }, 3000);
   window.addEventListener('keydown', (e) => {
     if (e.ctrlKey && e.shiftKey && (e.key === 'H' || e.key === 'h')) {
       e.preventDefault();
       setStealthPersist(!STATE.stealth);
     }
   }, true);
-  // ask background to install the MAIN-world display-capture watcher
   try {
-    chrome.runtime.sendMessage({ type: 'WATCH_SHARE' }, () => {
-      if (chrome.runtime.lastError) log('share watch:', chrome.runtime.lastError.message);
+    chrome.storage.local.get({ shareActive: null }, (s) => {
+      if (shareIsLive(s && s.shareActive)) { shareActive = true; refreshStealth(); }
+    });
+    chrome.storage.onChanged.addListener((chg, area) => {
+      if (area !== 'local' || !chg.shareActive) return;
+      shareActive = shareIsLive(chg.shareActive.newValue);
+      refreshStealth();
     });
   } catch (_) {}
 
@@ -2619,7 +2582,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     lastPrediction: null,
     keepArrowOnOpponentTurn: true,
     alwaysBestMove: true,
-    stealth: false, stealthOnShare: true, stealthHud: true,
+    stealth: false, stealthOnShare: true,
     lastArrow: null
   };
   chrome.storage.sync.get(DEFAULTS, (s) => {
@@ -2641,7 +2604,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       if (['engineId','engineOptions','bridgePort'].includes(k)) engineChanged = true;
     }
     if (chg.showArrow !== undefined && !chg.showArrow.newValue) clearArrows(getBoardEl());
-    if (chg.stealth !== undefined || chg.stealthOnShare !== undefined || chg.stealthHud !== undefined) refreshStealth();
+    if (chg.stealth !== undefined || chg.stealthOnShare !== undefined) refreshStealth();
     if (chg.autoplay !== undefined && !chg.autoplay.newValue && STATE.pendingAutoMove) {
       clearTimeout(STATE.pendingAutoMove);
       STATE.pendingAutoMove = null;

@@ -444,71 +444,11 @@ const INJECT_UNDO_FN = async () => {
 };
 
 // ============================================================
-// private HUD window - shown while the screen is shared
-// ============================================================
-// the in-page overlay gets captured with the page, so while sharing we
-// hide it and mirror its fields into a separate popup window. tab/window
-// shares don't capture other windows; a whole-screen share does.
-let hudWindowId = null;
-let hudTabId = null;
-let lastHudData = null;
-
-function pushHud() {
-  if (hudTabId == null || !lastHudData) return;
-  chrome.tabs.sendMessage(hudTabId, { type: 'HUD_UPDATE', data: lastHudData }).catch(() => {});
-}
-
-chrome.windows.onRemoved.addListener((id) => {
-  if (id === hudWindowId) { hudWindowId = null; hudTabId = null; }
-});
-
-function openHud() {
-  if (hudWindowId != null) { pushHud(); return; }
-  chrome.windows.create({
-    url: 'hud.html',
-    type: 'popup',
-    width: 300,
-    height: 250,
-    top: 90,
-    left: 60
-  }, (win) => {
-    if (!win) return;
-    hudWindowId = win.id;
-    hudTabId = win.tabs && win.tabs[0] ? win.tabs[0].id : null;
-    pushHud();
-  });
-}
-
-function closeHud() {
-  if (hudWindowId == null) return;
-  chrome.windows.remove(hudWindowId, () => void chrome.runtime.lastError);
-  hudWindowId = null;
-  hudTabId = null;
-}
-
-// ============================================================
 // message router
 // ============================================================
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === 'PING') {
     sendResponse({ ok: true, version: VERSION });
-    return;
-  }
-
-  // from the companion HUD window: replay the last known state
-  if (msg.type === 'HUD_READY') {
-    pushHud();
-    sendResponse({ ok: true });
-    return;
-  }
-
-  // from the content script: open/close the companion HUD, push fields
-  if (msg.type === 'OPEN_HUD') { openHud(); sendResponse({ ok: true }); return; }
-  if (msg.type === 'CLOSE_HUD') { closeHud(); sendResponse({ ok: true }); return; }
-  if (msg.type === 'HUD_UPDATE') {
-    lastHudData = msg.data || null;
-    pushHud();
-    sendResponse({ ok: true });
     return;
   }
 
@@ -549,42 +489,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       world: 'MAIN',
       func: INJECT_TAP_FN,
       args: [x, y]
-    }).then(res => {
-      const out = (res && res[0] && res[0].result) || { ok: false, err: 'no result' };
-      sendResponse(out);
-    }).catch(e => sendResponse({ ok: false, err: String(e && e.message || e) }));
-    return true;
-  }
-
-  // stealth: install a getDisplayMedia watcher in the page's own world.
-  // the content script can't see the page's JS from its isolated world, so
-  // the watcher fires plain DOM events by name (start/end) - those cross
-  // worlds. idempotent: a second call is a no-op.
-  if (msg.type === 'WATCH_SHARE') {
-    chrome.scripting.executeScript({
-      target: { tabId },
-      world: 'MAIN',
-      func: () => {
-        if (window.__uncShareWatchInstalled) return { ok: true, already: true };
-        window.__uncShareWatchInstalled = true;
-        const fire = (name) => {
-          try { document.dispatchEvent(new CustomEvent(name)); } catch (_) {}
-        };
-        const md = navigator.mediaDevices;
-        if (md && typeof md.getDisplayMedia === 'function') {
-          const orig = md.getDisplayMedia.bind(md);
-          md.getDisplayMedia = function (...args) {
-            return orig(...args).then((stream) => {
-              fire('unc-display-capture-start');
-              for (const t of stream.getVideoTracks()) {
-                t.addEventListener('ended', () => fire('unc-display-capture-end'));
-              }
-              return stream;
-            });
-          };
-        }
-        return { ok: true };
-      }
     }).then(res => {
       const out = (res && res[0] && res[0].result) || { ok: false, err: 'no result' };
       sendResponse(out);
