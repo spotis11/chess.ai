@@ -69,7 +69,7 @@
 //    checked at fire time, and a miss retries twice with backoff. the next
 //    settled pass owns the post-move position, so it cannot double-fire.
 
-const BOARD_ASSIST_VERSION = '4.3.5';
+const BOARD_ASSIST_VERSION = '4.4.0';
 console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'background:linear-gradient(135deg,#0f2027,#203a43,#2c5364);color:#00f5d4;font-weight:bold;padding:3px 8px;border-radius:4px;font-size:13px;');
 
 (() => {
@@ -107,6 +107,8 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     lastKnownTurn: null,     // last turn detection that survived verification
     lastPrediction: null,    // {move, side, at} most recent HUD prediction
     keepArrowOnOpponentTurn: true, // keep the arrow visible through their move
+    stealth: false,          // manual stealth: hide HUD + arrows
+    stealthOnShare: true,    // auto-stealth while a screen capture is live
     lastArrow: null,         // {pvs, flipped, at} last drawn viewer arrow
     lockedAutoSide: null,    // resolved player side, locked per game
     alwaysBestMove: true,    // strength-first: never detour off rank 1
@@ -1005,6 +1007,12 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       const opts = reg.resolveOptions(STATE.engineId, saved);
       if (typeof opts.MultiPV === 'number') STATE.multiPV = opts.MultiPV;
       for (const line of reg.toUciOptions(STATE.engineId, opts)) e.postMessage(line);
+      // global quick cap: whatever engine is selected, never exceed the
+      // rating typed into the popup. your current Elo, your ceiling.
+      if (STATE.useEloLimit) {
+        e.postMessage('setoption name UCI_LimitStrength value true');
+        e.postMessage('setoption name UCI_Elo value ' + STATE.elo);
+      }
       return;
     }
     // legacy path: registry failed to load, fall back to stockfish options
@@ -1040,7 +1048,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     const panel = document.createElement('div');
     panel.id = 'unc-board-panel';
     panel.innerHTML = `
-      <div class="ub-title">CHESS AI <span class="ub-ver">v4.3.5</span></div>
+      <div class="ub-title">CHESS AI <span class="ub-ver">v4.4.0</span></div>
       <div class="ub-body">
         <div class="ub-row"><span>Engine</span><b class="ub-engine">--</b></div>
         <div class="ub-row"><span>Eval</span><b class="ub-eval">--</b></div>
@@ -2479,6 +2487,60 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
   }
 
   // ============================================================
+  // stealth - hide every visible trace of the helper
+  // ============================================================
+  // body class hides the HUD + arrow layer (styles.css). the engine keeps
+  // running underneath, so dropping stealth redraws on the next pass.
+  // detection: background installs a getDisplayMedia watcher in the page's
+  // MAIN world and re-dispatches DOM events we can hear from here. native
+  // apps (discord, zoom) capture outside the page, so the hotkey covers
+  // those: ctrl+shift+h flips stealth instantly, no click needed.
+  let shareActive = false;
+  function applyStealth(on) {
+    document.body.classList.toggle('unc-stealth', !!on);
+  }
+  function refreshStealth() {
+    applyStealth(STATE.stealth || (STATE.stealthOnShare && shareActive));
+  }
+  function setStealthPersist(on) {
+    STATE.stealth = !!on;
+    refreshStealth();
+    try { chrome.storage.sync.set({ stealth: STATE.stealth }); } catch (_) {}
+  }
+  document.addEventListener('unc-display-capture-start', () => { shareActive = true; refreshStealth(); });
+  document.addEventListener('unc-display-capture-end', () => { shareActive = false; refreshStealth(); });
+  // fallback poll: pages that attach the captured stream to a <video> expose
+  // it through srcObject even without a getDisplayMedia hook. displaySurface
+  // only exists on display captures, so a camera track never trips this.
+  setInterval(() => {
+    let live = false;
+    try {
+      for (const v of document.querySelectorAll('video')) {
+        const s = v.srcObject;
+        if (!s || !s.getVideoTracks) continue;
+        for (const t of s.getVideoTracks()) {
+          const st = t.getSettings ? t.getSettings() : null;
+          if (st && st.displaySurface) { live = true; break; }
+        }
+        if (live) break;
+      }
+    } catch (_) {}
+    if (live !== shareActive) { shareActive = live; refreshStealth(); }
+  }, 3000);
+  window.addEventListener('keydown', (e) => {
+    if (e.ctrlKey && e.shiftKey && (e.key === 'H' || e.key === 'h')) {
+      e.preventDefault();
+      setStealthPersist(!STATE.stealth);
+    }
+  }, true);
+  // ask background to install the MAIN-world display-capture watcher
+  try {
+    chrome.runtime.sendMessage({ type: 'WATCH_SHARE' }, () => {
+      if (chrome.runtime.lastError) log('share watch:', chrome.runtime.lastError.message);
+    });
+  } catch (_) {}
+
+  // ============================================================
   // observers
   // ============================================================
   let attached = false;
@@ -2532,6 +2594,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     lastPrediction: null,
     keepArrowOnOpponentTurn: true,
     alwaysBestMove: true,
+    stealth: false, stealthOnShare: true,
     lastArrow: null
   };
   chrome.storage.sync.get(DEFAULTS, (s) => {
@@ -2553,6 +2616,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       if (['engineId','engineOptions','bridgePort'].includes(k)) engineChanged = true;
     }
     if (chg.showArrow !== undefined && !chg.showArrow.newValue) clearArrows(getBoardEl());
+    if (chg.stealth !== undefined || chg.stealthOnShare !== undefined) refreshStealth();
     if (chg.autoplay !== undefined && !chg.autoplay.newValue && STATE.pendingAutoMove) {
       clearTimeout(STATE.pendingAutoMove);
       STATE.pendingAutoMove = null;

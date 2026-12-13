@@ -10,13 +10,14 @@ const DEFAULTS = {
   showPrediction: true, arrowsOnlyMyTurn: true, keepArrowOnOpponentTurn: true, alwaysBestMove: true,
   autoplay: false, autoplayMinDelay: 0, autoplayMaxDelay: 0,
   autoplaySide: 'auto', autoplayDepth: 8,
+  stealth: false, stealthOnShare: true,
   engineId: REG ? REG.DEFAULT_ENGINE : 'stockfish19lite',
   engineOptions: {},
   bridgePort: 8765
 };
 
 const KEYS = Object.keys(DEFAULTS);
-const TOGGLE_KEYS = ['enabled','showArrow','arrowsOnlyMyTurn','keepArrowOnOpponentTurn','alwaysBestMove','showEval','showPrediction','useCloudEval','useEloLimit','autoplay'];
+const TOGGLE_KEYS = ['enabled','showArrow','arrowsOnlyMyTurn','keepArrowOnOpponentTurn','alwaysBestMove','showEval','showPrediction','useCloudEval','useEloLimit','autoplay','stealth','stealthOnShare'];
 
 // live copy of storage; engine option edits merge into this
 let state = Object.assign({}, DEFAULTS);
@@ -156,6 +157,7 @@ chrome.storage.sync.get(DEFAULTS, (s) => {
       const newVal = !tog.classList.contains('on');
       tog.classList.toggle('on', newVal);
       save({ [k]: newVal });
+      if (k === 'useEloLimit') updateEloRow();
     });
   });
 
@@ -175,7 +177,7 @@ chrome.storage.sync.get(DEFAULTS, (s) => {
 });
 
 // number inputs
-['depth','autoplayMinDelay','autoplayMaxDelay','autoplayDepth'].forEach(k => {
+['depth','autoplayMinDelay','autoplayMaxDelay','autoplayDepth','elo'].forEach(k => {
   const el = document.getElementById(k);
   if (!el) return;
   el.addEventListener('input', () => {

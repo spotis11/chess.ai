@@ -238,8 +238,8 @@
 </head>
 <body>
   <div class="header">
-    <h1><span class="logo"><img src="assets/liner-logo-512.png" alt="Liner R2" style="width:22px;height:22px;border-radius:5px;display:block"></span> Chess AI Helper <span class="ver">v4.3.5</span></h1>
-    <div class="sub">Liner R2 default · 6 engines · 2.5s budget</div>
+    <h1><span class="logo"><img src="assets/liner-logo-512.png" alt="Liner R2" style="width:22px;height:22px;border-radius:5px;display:block"></span> Chess AI Helper <span class="ver">v4.4.0</span></h1>
+    <div class="sub">Liner R2 default · 6 engines · stealth mode</div>
   </div>
   <div class="body">
     <div class="section">
@@ -251,6 +251,15 @@
       <div class="row"><label for="alwaysBestMove">Always play best move</label><div class="toggle" data-key="alwaysBestMove"></div></div>
       <div class="row"><label for="showEval">Show evaluation</label><div class="toggle" data-key="showEval"></div></div>
       <div class="row"><label for="showPrediction">Predict opponent's move</label><div class="toggle" data-key="showPrediction"></div></div>
+      <div class="row"><label for="useEloLimit">Cap engine Elo</label><div class="toggle" data-key="useEloLimit"></div></div>
+      <div class="row" id="eloRow"><label for="elo">Elo cap (your rating)</label><input type="number" id="elo" min="600" max="3200" step="10"></div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">Stealth</div>
+      <div class="row"><label for="stealth">Hide overlay (stealth)</label><div class="toggle" data-key="stealth"></div></div>
+      <div class="row"><label for="stealthOnShare">Auto-stealth on screen share</label><div class="toggle" data-key="stealthOnShare"></div></div>
+      <div class="hint">Hotkey <b>Ctrl+Shift+H</b> flips stealth instantly — use it when sharing through Discord/Zoom desktop, which capture outside the page and can't be detected.</div>
     </div>
 
     <div class="section">
