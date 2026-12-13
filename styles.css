@@ -1,6 +1,12 @@
 .unc-arrow-layer {
   filter: drop-shadow(0 2px 6px rgba(0,0,0,0.6));
 }
+/* stealth: every visible trace of the helper goes dark while the screen is
+   shared. the engine keeps running, so the overlay returns on un-stealth. */
+body.unc-stealth #unc-board-panel,
+body.unc-stealth #unc-arrow-layer {
+  display: none !important;
+}
 #unc-board-panel {
   position: fixed;
   top: 80px;

@@ -496,6 +496,42 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
+  // stealth: install a getDisplayMedia watcher in the page's own world.
+  // the content script can't see the page's JS from its isolated world, so
+  // the watcher fires plain DOM events by name (start/end) - those cross
+  // worlds. idempotent: a second call is a no-op.
+  if (msg.type === 'WATCH_SHARE') {
+    chrome.scripting.executeScript({
+      target: { tabId },
+      world: 'MAIN',
+      func: () => {
+        if (window.__uncShareWatchInstalled) return { ok: true, already: true };
+        window.__uncShareWatchInstalled = true;
+        const fire = (name) => {
+          try { document.dispatchEvent(new CustomEvent(name)); } catch (_) {}
+        };
+        const md = navigator.mediaDevices;
+        if (md && typeof md.getDisplayMedia === 'function') {
+          const orig = md.getDisplayMedia.bind(md);
+          md.getDisplayMedia = function (...args) {
+            return orig(...args).then((stream) => {
+              fire('unc-display-capture-start');
+              for (const t of stream.getVideoTracks()) {
+                t.addEventListener('ended', () => fire('unc-display-capture-end'));
+              }
+              return stream;
+            });
+          };
+        }
+        return { ok: true };
+      }
+    }).then(res => {
+      const out = (res && res[0] && res[0].result) || { ok: false, err: 'no result' };
+      sendResponse(out);
+    }).catch(e => sendResponse({ ok: false, err: String(e && e.message || e) }));
+    return true;
+  }
+
   // diagnostic: probe the board element's shape and return everything we find.
   // useful for debugging when moves don't register.
   if (msg.type === 'PROBE_BOARD') {
