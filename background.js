@@ -444,11 +444,71 @@ const INJECT_UNDO_FN = async () => {
 };
 
 // ============================================================
+// private HUD window - shown while the screen is shared
+// ============================================================
+// the in-page overlay gets captured with the page, so while sharing we
+// hide it and mirror its fields into a separate popup window. tab/window
+// shares don't capture other windows; a whole-screen share does.
+let hudWindowId = null;
+let hudTabId = null;
+let lastHudData = null;
+
+function pushHud() {
+  if (hudTabId == null || !lastHudData) return;
+  chrome.tabs.sendMessage(hudTabId, { type: 'HUD_UPDATE', data: lastHudData }).catch(() => {});
+}
+
+chrome.windows.onRemoved.addListener((id) => {
+  if (id === hudWindowId) { hudWindowId = null; hudTabId = null; }
+});
+
+function openHud() {
+  if (hudWindowId != null) { pushHud(); return; }
+  chrome.windows.create({
+    url: 'hud.html',
+    type: 'popup',
+    width: 300,
+    height: 250,
+    top: 90,
+    left: 60
+  }, (win) => {
+    if (!win) return;
+    hudWindowId = win.id;
+    hudTabId = win.tabs && win.tabs[0] ? win.tabs[0].id : null;
+    pushHud();
+  });
+}
+
+function closeHud() {
+  if (hudWindowId == null) return;
+  chrome.windows.remove(hudWindowId, () => void chrome.runtime.lastError);
+  hudWindowId = null;
+  hudTabId = null;
+}
+
+// ============================================================
 // message router
 // ============================================================
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === 'PING') {
     sendResponse({ ok: true, version: VERSION });
+    return;
+  }
+
+  // from the companion HUD window: replay the last known state
+  if (msg.type === 'HUD_READY') {
+    pushHud();
+    sendResponse({ ok: true });
+    return;
+  }
+
+  // from the content script: open/close the companion HUD, push fields
+  if (msg.type === 'OPEN_HUD') { openHud(); sendResponse({ ok: true }); return; }
+  if (msg.type === 'CLOSE_HUD') { closeHud(); sendResponse({ ok: true }); return; }
+  if (msg.type === 'HUD_UPDATE') {
+    lastHudData = msg.data || null;
+    pushHud();
+    sendResponse({ ok: true });
     return;
   }
 
