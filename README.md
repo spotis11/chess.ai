@@ -13,7 +13,7 @@
 [![License: MIT](https://img.shields.io/badge/wrapper-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 [![Stockfish: GPL-3.0](https://img.shields.io/badge/stockfish-GPL--3.0-green.svg)](https://www.gnu.org/licenses/gpl-3.0.html)
 [![Manifest V3](https://img.shields.io/badge/manifest-v3-purple.svg)](https://developer.chrome.com/docs/extensions/mv3/intro/)
-[![Version](https://img.shields.io/badge/version-4.4.0-fuchsia.svg)](#releases)
+[![Version](https://img.shields.io/badge/version-4.4.1-fuchsia.svg)](#releases)
 
 ---
 
@@ -30,14 +30,14 @@ chess.ai is a content script + Web Worker that injects Stockfish 19 analysis int
 | **Lichess opening book** | Known book lines resolve instantly via the Lichess cloud-eval API — often 40+ depth before your engine finishes its first ply. |
 | **Strength control** | UCI Skill Level (0–20) + UCI_Elo cap (1320–3190) so the engine plays like a real human at your target rating. |
 | **MultiPV** | Top 3 principal variations shown side-by-side, ranked by quality. |
-| **Stealth mode** | Hides the HUD and arrows the moment a screen share starts (auto-detected), or instantly with `Ctrl+Shift+H` when sharing through Discord/Zoom desktop. Viewers see a plain chess.com board. |
+| **Stealth mode** | Hides the HUD and arrows the moment a screen share starts (auto-detected), or instantly with `Ctrl+Shift+H`. While hidden, a separate private HUD window keeps the numbers on your own screen — tab/window shares don't capture it. Viewers see a plain chess.com board. |
 | **Configurable depth** | Push depth to 22 for tournament analysis, or drop to 8 for instant feedback during live games. |
 
 ## Install (7 steps, ~90 seconds)
 
 > Works in any Chromium browser: Chrome, Edge, Brave, Arc.
 
-1. **Download** the latest `chess-ai-helper-v4.4.0.zip` from [Releases](../../releases/latest), or `git clone` this repo.
+1. **Download** the latest `chess-ai-helper-v4.4.1.zip` from [Releases](../../releases/latest), or `git clone` this repo.
 2. **Unzip** to a stable folder (you can't delete it later — Chrome loads from this path on every launch).
 3. Open `chrome://extensions` in your address bar.
 4. Flip **Developer mode** on (top-right toggle).
@@ -75,7 +75,7 @@ chess.com  →  content.js  →  engine.js  →  Stockfish 19  →  HUD + arrows
 
 ```
 chess-ai-helper/
-├── manifest.json              # Manifest V3 (4.4.0) — loads registry + manager before content.js
+├── manifest.json              # Manifest V3 (4.4.1) — loads registry + manager before content.js
 ├── background.js              # Service worker (lifecycle, message routing, UCI bridge relay)
 ├── content.js                 # chess.com DOM probe, FEN builder, arrow renderer, EngineManager boot
 ├── engine.js                  # Legacy Web Worker bootstrap (bundled Stockfish loader)
@@ -83,6 +83,8 @@ chess-ai-helper/
 ├── stockfish.wasm             # Stockfish WASM binary
 ├── popup.html                 # Settings UI (engine picker + per-engine options)
 ├── popup.js                   # Settings persistence + dynamic engine option controls
+├── hud.html                   # Private companion HUD window (shown while stealth is active)
+├── hud.js                     # Companion HUD renderer (state pushed from content script)
 ├── styles.css                 # HUD panel + arrow layer styles
 ├── engines/
 │   ├── registry.js            # Engine metadata: IDs, transports, setoption defaults, Elo ranges
@@ -130,6 +132,7 @@ PRs welcome. The codebase is one file per layer — easy to navigate.
 
 | Version | Notes |
 |---|---|
+| 4.4.1 | Private HUD window — while stealth hides the page overlay, the eval/best/predict/depth fields mirror into a separate window that tab/window shares don't capture. `stealthHud` toggle in the popup. |
 | 4.4.0 | **Stealth mode** — HUD + arrows hide automatically while a screen capture is live (getDisplayMedia watcher injected in the page world), instant `Ctrl+Shift+H` toggle for native share apps, stealth toggles in the popup; global Elo cap row (cap any engine at your current rating). |
 | 4.3.5 | Start position always treated as a new game before the delta check (flipped bot-game reload kept the wrong turn and moved the wrong side); new-game reset only on a move-list collapse (injector undo no longer re-locks the side); bot side found by page position of the bot element; arrows measure the inner playing surface, not the wrapper div. |
 | 4.3.4 | Always-best-move autoplay (default on); delay range honored exactly (0/0 = instant, no spikes); Liner R2 budget 2.5s → 1.2s (600ms floor); updater offers Show file + Reload; bot side also detected from player-row text. |
