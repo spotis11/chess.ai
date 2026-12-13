@@ -109,6 +109,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     keepArrowOnOpponentTurn: true, // keep the arrow visible through their move
     stealth: false,          // manual stealth: hide HUD + arrows
     stealthOnShare: true,    // auto-stealth while a screen capture is live
+    stealthHud: true,        // mirror the HUD into a private window while hidden
     lastArrow: null,         // {pvs, flipped, at} last drawn viewer arrow
     lockedAutoSide: null,    // resolved player side, locked per game
     alwaysBestMove: true,    // strength-first: never detour off rank 1
@@ -1081,10 +1082,12 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
   function setField(field, text) {
     const el = STATE.panel && STATE.panel.querySelector('.ub-' + field);
     if (el) el.textContent = text;
+    hudPush({ [field]: String(text) });
   }
   function setStatus(text, color) {
     const el = STATE.panel && STATE.panel.querySelector('.ub-state');
     if (el) { el.textContent = text; el.style.color = color || '#ffd166'; }
+    hudPush({ status: String(text), statusColor: color || '#ffd166' });
   }
   function engineTag() {
     return STATE.engineName || STATE.engineId || 'engine';
@@ -2496,11 +2499,33 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
   // apps (discord, zoom) capture outside the page, so the hotkey covers
   // those: ctrl+shift+h flips stealth instantly, no click needed.
   let shareActive = false;
+  const hudData = {};
+  let hudTimer = null;
+  function hudPush(partial) {
+    Object.assign(hudData, partial);
+    if (hudTimer) return;
+    hudTimer = setTimeout(() => {
+      hudTimer = null;
+      try { chrome.runtime.sendMessage({ type: 'HUD_UPDATE', data: hudData }); } catch (_) {}
+    }, 200);
+  }
   function applyStealth(on) {
     document.body.classList.toggle('unc-stealth', !!on);
   }
   function refreshStealth() {
-    applyStealth(STATE.stealth || (STATE.stealthOnShare && shareActive));
+    const active = !!(STATE.stealth || (STATE.stealthOnShare && shareActive));
+    applyStealth(active);
+    // the page overlay is part of the captured surface, so while it's hidden
+    // mirror the numbers into a separate window - tab/window shares don't
+    // capture other windows. whole-screen shares do, so this is best-effort.
+    try {
+      if (active && STATE.stealthHud) {
+        chrome.runtime.sendMessage({ type: 'OPEN_HUD' });
+        hudPush({});
+      } else {
+        chrome.runtime.sendMessage({ type: 'CLOSE_HUD' });
+      }
+    } catch (_) {}
   }
   function setStealthPersist(on) {
     STATE.stealth = !!on;
@@ -2594,7 +2619,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     lastPrediction: null,
     keepArrowOnOpponentTurn: true,
     alwaysBestMove: true,
-    stealth: false, stealthOnShare: true,
+    stealth: false, stealthOnShare: true, stealthHud: true,
     lastArrow: null
   };
   chrome.storage.sync.get(DEFAULTS, (s) => {
@@ -2616,7 +2641,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       if (['engineId','engineOptions','bridgePort'].includes(k)) engineChanged = true;
     }
     if (chg.showArrow !== undefined && !chg.showArrow.newValue) clearArrows(getBoardEl());
-    if (chg.stealth !== undefined || chg.stealthOnShare !== undefined) refreshStealth();
+    if (chg.stealth !== undefined || chg.stealthOnShare !== undefined || chg.stealthHud !== undefined) refreshStealth();
     if (chg.autoplay !== undefined && !chg.autoplay.newValue && STATE.pendingAutoMove) {
       clearTimeout(STATE.pendingAutoMove);
       STATE.pendingAutoMove = null;
