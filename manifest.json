@@ -41,6 +41,8 @@
         "https://teams.microsoft.com/*",
         "https://teams.live.com/*",
         "https://discord.com/*",
+        "https://discordapp.com/*",
+        "https://*.slack.com/*",
         "https://*.webex.com/*",
         "https://whereby.com/*",
         "https://*.whereby.com/*"
@@ -56,6 +58,8 @@
         "https://teams.microsoft.com/*",
         "https://teams.live.com/*",
         "https://discord.com/*",
+        "https://discordapp.com/*",
+        "https://*.slack.com/*",
         "https://*.webex.com/*",
         "https://whereby.com/*",
         "https://*.whereby.com/*"
