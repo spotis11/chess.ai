@@ -171,6 +171,170 @@
     },
 
     // ------------------------------------------------------------------
+    // LEELA CHESS ZERO - the neural net searcher.
+    // policy + value net guided MCTS. at low nodes it plays human-ish,
+    // at high nodes it is superhuman. native binary behind the bridge.
+    // ------------------------------------------------------------------
+    lc0: {
+      id: 'lc0',
+      name: 'Leela Chess Zero',
+      role: 'power',
+      blurb: 'Neural net MCTS. Human-shaped at low nodes, superhuman when it cranks.',
+      accent: '#a78bfa',
+      transport: 'bridge',
+      engine: 'lc0',
+      protocol: 'uci',
+      requiresBridge: true,
+      bridge: {
+        bin: 'lc0',
+        args: []
+      },
+      elo: { min: 600, max: 3500, default: 3500, step: 25 },
+      maxMultiPV: 8,
+      supportsNodeLimit: true,
+      defaultOptions: {
+        Threads: 1,
+        MultiPV: 3,
+        Ponder: false
+      },
+      options: [
+        { key: 'Threads', label: 'Threads', type: 'int', min: 1, max: 8 },
+        { key: 'MultiPV', label: 'Lines', type: 'int', min: 1, max: 8 },
+        { key: 'Ponder', label: 'Ponder', type: 'bool' }
+      ]
+    },
+
+    // ------------------------------------------------------------------
+    // BERSERK - open-source NNUE powerhouse.
+    // ------------------------------------------------------------------
+    berserk: {
+      id: 'berserk',
+      name: 'Berserk',
+      role: 'power',
+      blurb: 'Open-source NNUE brute. Sharp, fast, no mercy.',
+      accent: '#fb7185',
+      transport: 'bridge',
+      engine: 'berserk',
+      protocol: 'uci',
+      requiresBridge: true,
+      bridge: { bin: 'berserk', args: [] },
+      elo: { min: 600, max: 3500, default: 3500, step: 25 },
+      maxMultiPV: 32,
+      supportsNodeLimit: true,
+      defaultOptions: { Threads: 1, Hash: 128, MultiPV: 3, Ponder: false },
+      options: [
+        { key: 'Threads', label: 'Threads', type: 'int', min: 1, max: 8 },
+        { key: 'Hash', label: 'Hash (MB)', type: 'int', min: 16, max: 4096 },
+        { key: 'MultiPV', label: 'Lines', type: 'int', min: 1, max: 32 },
+        { key: 'Ponder', label: 'Ponder', type: 'bool' }
+      ]
+    },
+
+    // ------------------------------------------------------------------
+    // ETHEREAL - the classic open-source swiss army knife.
+    // ------------------------------------------------------------------
+    ethereal: {
+      id: 'ethereal',
+      name: 'Ethereal',
+      role: 'power',
+      blurb: 'Classic open-source searcher. Clean, stable, strong.',
+      accent: '#34d399',
+      transport: 'bridge',
+      engine: 'ethereal',
+      protocol: 'uci',
+      requiresBridge: true,
+      bridge: { bin: 'ethereal', args: [] },
+      elo: { min: 600, max: 3500, default: 3500, step: 25 },
+      maxMultiPV: 32,
+      supportsNodeLimit: true,
+      defaultOptions: { Threads: 1, Hash: 128, MultiPV: 3, Ponder: false },
+      options: [
+        { key: 'Threads', label: 'Threads', type: 'int', min: 1, max: 8 },
+        { key: 'Hash', label: 'Hash (MB)', type: 'int', min: 16, max: 4096 },
+        { key: 'MultiPV', label: 'Lines', type: 'int', min: 1, max: 32 },
+        { key: 'Ponder', label: 'Ponder', type: 'bool' }
+      ]
+    },
+
+    // ------------------------------------------------------------------
+    // KOIVISTO - Finnish open-source NNUE engine.
+    // ------------------------------------------------------------------
+    koivisto: {
+      id: 'koivisto',
+      name: 'Koivisto',
+      role: 'power',
+      blurb: 'Finnish NNUE engine. Quiet positional sting.',
+      accent: '#60a5fa',
+      transport: 'bridge',
+      engine: 'koivisto',
+      protocol: 'uci',
+      requiresBridge: true,
+      bridge: { bin: 'koivisto', args: [] },
+      elo: { min: 600, max: 3500, default: 3500, step: 25 },
+      maxMultiPV: 32,
+      supportsNodeLimit: true,
+      defaultOptions: { Threads: 1, Hash: 128, MultiPV: 3, Ponder: false },
+      options: [
+        { key: 'Threads', label: 'Threads', type: 'int', min: 1, max: 8 },
+        { key: 'Hash', label: 'Hash (MB)', type: 'int', min: 16, max: 4096 },
+        { key: 'MultiPV', label: 'Lines', type: 'int', min: 1, max: 32 },
+        { key: 'Ponder', label: 'Ponder', type: 'bool' }
+      ]
+    },
+
+    // ------------------------------------------------------------------
+    // RUBICHESS - open-source NNUE engine from Switzerland.
+    // ------------------------------------------------------------------
+    rubichess: {
+      id: 'rubichess',
+      name: 'RubiChess',
+      role: 'power',
+      blurb: 'Swiss NNUE engine. Solid, aggressive, fast.',
+      accent: '#f472b6',
+      transport: 'bridge',
+      engine: 'rubichess',
+      protocol: 'uci',
+      requiresBridge: true,
+      bridge: { bin: 'rubichess', args: [] },
+      elo: { min: 600, max: 3500, default: 3500, step: 25 },
+      maxMultiPV: 32,
+      supportsNodeLimit: true,
+      defaultOptions: { Threads: 1, Hash: 128, MultiPV: 3, Ponder: false },
+      options: [
+        { key: 'Threads', label: 'Threads', type: 'int', min: 1, max: 8 },
+        { key: 'Hash', label: 'Hash (MB)', type: 'int', min: 16, max: 4096 },
+        { key: 'MultiPV', label: 'Lines', type: 'int', min: 1, max: 32 },
+        { key: 'Ponder', label: 'Ponder', type: 'bool' }
+      ]
+    },
+
+    // ------------------------------------------------------------------
+    // CLOVER - modern open-source NNUE engine.
+    // ------------------------------------------------------------------
+    clover: {
+      id: 'clover',
+      name: 'Clover',
+      role: 'power',
+      blurb: 'Modern NNUE engine. Sharp tactics, quick mate sense.',
+      accent: '#fbbf24',
+      transport: 'bridge',
+      engine: 'clover',
+      protocol: 'uci',
+      requiresBridge: true,
+      bridge: { bin: 'clover', args: [] },
+      elo: { min: 600, max: 3500, default: 3500, step: 25 },
+      maxMultiPV: 32,
+      supportsNodeLimit: true,
+      defaultOptions: { Threads: 1, Hash: 128, MultiPV: 3, Ponder: false },
+      options: [
+        { key: 'Threads', label: 'Threads', type: 'int', min: 1, max: 8 },
+        { key: 'Hash', label: 'Hash (MB)', type: 'int', min: 16, max: 4096 },
+        { key: 'MultiPV', label: 'Lines', type: 'int', min: 1, max: 32 },
+        { key: 'Ponder', label: 'Ponder', type: 'bool' }
+      ]
+    },
+
+    // ------------------------------------------------------------------
     // RODENT IV - the personality engine.
     // strength is decoupled from style: pick an Elo, then dial 100+ weights
     // until the move distribution is nobody else's.
@@ -316,7 +480,8 @@
   };
 
   // display order: stealth first, power next, custom, bundled last.
-  const ORDER = ['linerR2', 'maia3', 'stockfish18', 'komododragon', 'rodent4', 'stockfish19lite'];
+  const ORDER = ['linerR2', 'maia3', 'stockfish18', 'komododragon', 'lc0', 'berserk',
+    'ethereal', 'koivisto', 'rubichess', 'clover', 'rodent4', 'stockfish19lite'];
 
   // boot target. Liner R2 runs on the bundled wasm, so it always exists:
   // nothing breaks on a fresh install. the popup writes the user's pick
