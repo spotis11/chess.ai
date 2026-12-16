@@ -225,7 +225,7 @@ static int search(Position *p, int depth, int alpha, int beta, int ply, int can_
   if (ply > g_search.seldepth) g_search.seldepth = ply;
   if (is_draw(p, keys, ply)) return 0;
   int in_chk = in_check(p);
-  if (in_chk) depth++;
+  if (in_chk && ply < 64) depth++; /* cap extensions so check chains can't balloon */
 
   Move ttmove = MOVE_NONE;
   int tts = tt_probe(p, depth, alpha, beta, ply, &ttmove);
@@ -262,7 +262,11 @@ static int search(Position *p, int depth, int alpha, int beta, int ply, int can_
     int captured = p->board[TO(m)];
     if (IS_EP(m)) captured = MAKE_PIECE(p->side ^ 1, PAWN);
     if (m == ttmove) sc += 2000000;
-    if (captured) sc += 100000 + 10 * mat_value_of(captured) - mat_value_of(p->board[FROM(m)]);
+    if (captured) {
+      /* SEE-aware ordering: winning captures above quiet-ish losing ones */
+      sc += 100000 + 10 * mat_value_of(captured) - mat_value_of(p->board[FROM(m)]);
+      if (see(p, m) >= 0) sc += 50000;
+    }
     if (IS_PROMO(m)) sc += 90000;
     if (!captured && !IS_PROMO(m)) {
       if (m == g_killers[0][ply]) sc += 90000;
