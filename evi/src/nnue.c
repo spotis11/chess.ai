@@ -28,15 +28,8 @@ static inline int feature_bucket(int perspective, int king_sq_abs) {
   return g_net.bucket_of[rel];
 }
 
-static void acc_add(int32_t *acc, int perspective, int piece, int sq, int sign) {
-  int ksq = 0;
-  /* king square is filled by caller through the position-level wrappers */
-  (void)ksq;
-  (void)acc; (void)perspective; (void)piece; (void)sq; (void)sign;
-}
-
-/* the real update needs the king square of the perspective; done in the
- * position-level functions below. */
+/* per-piece accumulator updates need the king square of each perspective;
+ * done in the position-level functions below. */
 
 static void apply_piece(Position *p, int perspective, int piece, int sq, int sign) {
   int ksq = king_sq(p, perspective);
