@@ -69,7 +69,7 @@
 //    checked at fire time, and a miss retries twice with backoff. the next
 //    settled pass owns the post-move position, so it cannot double-fire.
 
-const BOARD_ASSIST_VERSION = '4.6.3';
+const BOARD_ASSIST_VERSION = '4.6.4';
 console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'background:linear-gradient(135deg,#0f2027,#203a43,#2c5364);color:#00f5d4;font-weight:bold;padding:3px 8px;border-radius:4px;font-size:13px;');
 
 (() => {
@@ -115,6 +115,9 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     justPlayed: null,        // {from,to,char,moverSide,at} of our last landed move
     autoDoneSig: null,       // position autoplay already fired on - one shot per ply
     autoDoneAt: 0,           // when that one shot was taken (latch expiry)
+    turnConfidence: null,    // how the current turn was derived: delta | marker | check | guess
+    clockVetoSig: null,      // position where the site clock disagreed with a verified turn
+    clockVetoAt: 0,          // when that disagreement was first seen (grace window)
     forceDrag: false,        // api path moved the piece locally, site never took it
     tryApiFirst: false,      // real pointer input is the default; api only if opted in
     debug: true
@@ -149,9 +152,53 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
 
   function isFlipped(boardEl) {
     if (!boardEl) return false;
-    if (boardEl.classList && boardEl.classList.contains('flipped')) return true;
-    const o = boardEl.getAttribute && boardEl.getAttribute('orientation');
-    return o === 'black';
+    try {
+      if (boardEl.classList &&
+          (boardEl.classList.contains('flipped') || boardEl.classList.contains('orientation-black'))) {
+        return true;
+      }
+      // chess.com has shipped the marker as an attribute as well as a class
+      // ("flipped", "flipped=true", orientation/board-orientation="black").
+      // only checking the class made black-at-bottom look unflipped: arrows
+      // went to the opponent's side, autoSide inverted, clock mapping inverted.
+      const attrs = ['flipped', 'orientation', 'data-orientation', 'board-orientation'];
+      for (const a of attrs) {
+        const v = boardEl.getAttribute && boardEl.getAttribute(a);
+        if (v === null || v === undefined) continue;
+        const s = String(v).toLowerCase();
+        if (a === 'flipped') {
+          if (s !== 'false' && s !== '0' && s !== 'no') return true;
+        } else if (s === 'black' || s === 'b' || s === 'true') {
+          return true;
+        }
+      }
+      // geometry probe: compare a piece's rendered position against its
+      // algebraic square class (square-FR). survives any marker rename.
+      const pieces = boardEl.querySelectorAll('.piece[class*="square-"]');
+      const limit = Math.min(pieces.length, 4);
+      for (let i = 0; i < limit; i++) {
+        const piece = pieces[i];
+        const m = (piece.className || '').match(/square-(\d)(\d)/);
+        if (!m) continue;
+        const file = parseInt(m[1], 10) - 1; // 0..7 from file a
+        const rank = parseInt(m[2], 10) - 1; // 0..7 from rank 1
+        const br = boardEl.getBoundingClientRect();
+        const pr = piece.getBoundingClientRect();
+        if (br.width <= 0 || br.height <= 0 || pr.width <= 0 || pr.height <= 0) continue;
+        const sq = Math.min(br.width, br.height) / 8;
+        if (sq <= 0) continue;
+        const col = Math.floor((pr.left + pr.width / 2 - br.left) / sq);
+        const row = Math.floor((pr.top + pr.height / 2 - br.top) / sq);
+        if (col < 0 || col > 7 || row < 0 || row > 7) continue;
+        const normalCol = file, normalRow = 7 - rank;
+        const flipCol = 7 - file, flipRow = rank;
+        const isNormal = (col === normalCol && row === normalRow);
+        const isFlip = (col === flipCol && row === flipRow);
+        if (isFlip && !isNormal) return true;
+        if (isNormal && !isFlip) return false;
+      }
+    } catch (_) {}
+    return false;
   }
 
   function readPieces(boardEl) {
@@ -506,6 +553,10 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     STATE._crashedFen = null;
     STATE._lastPlies = null;
     STATE.lockedAutoSide = null;
+    STATE.clockVetoSig = null;
+    STATE.clockVetoAt = 0;
+    STATE.turnConfidence = null;
+    STATE._sideProbe = { key: '', at: 0, side: null };
     if (STATE.pendingAutoMove) {
       clearTimeout(STATE.pendingAutoMove);
       STATE.pendingAutoMove = null;
@@ -698,20 +749,26 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
         resetGameState();
       }
       syncBoardState(pieces, 'w');
+      STATE.turnConfidence = 'start';
       return 'w';
     }
-    if (diff === 0) return STATE.knownTurn || heuristic;
+    if (diff === 0) {
+      if (!STATE.knownTurn) STATE.turnConfidence = 'guess';
+      return STATE.knownTurn || heuristic;
+    }
     if (diff > 0 && diff <= 4 && STATE.knownTurn) {
       const next = STATE.knownTurn === 'w' ? 'b' : 'w';
       STATE.boardSignature = sig;
       STATE.knownTurn = next;
       STATE.lastKnownTurn = next;
+      STATE.turnConfidence = 'delta';
       totalPlies++; // a legal ply just landed
       return next;
     }
     STATE.boardSignature = sig;
     STATE.knownTurn = heuristic;
     STATE.lastKnownTurn = heuristic;
+    STATE.turnConfidence = 'guess';
     return heuristic;
   }
 
@@ -735,6 +792,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       const next = jp.moverSide === 'w' ? 'b' : 'w';
       STATE.knownTurn = next;
       STATE.lastKnownTurn = next;
+      STATE.turnConfidence = 'marker';
       return next;
     }
     STATE.justPlayed = null;
@@ -779,6 +837,40 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     const side = clockSideRaw();
     if (!side) return null;
     return side === 'bottom' ? (flipped ? 'b' : 'w') : (flipped ? 'w' : 'b');
+  }
+
+  // the clock's active class flips a beat AFTER the board settles, and freezes
+  // entirely when the game ends. a clean disagreement is only fatal when the
+  // turn was guessed (no board delta yet). when the delta / marker / check
+  // produced the turn, the board is right and the clock is late: hold a short
+  // grace window so the clock can catch up, then trust the board instead of
+  // dropping the ply. returns 'ok' | 'wait' (retry shortly) | 'blocked'.
+  function clockVetoesTurn(turn, flipped, pieces) {
+    const siteTurn = siteTurnFromClock(flipped);
+    if (!siteTurn || siteTurn === turn) {
+      STATE.clockVetoSig = null;
+      return 'ok';
+    }
+    const strong = STATE.turnConfidence === 'delta'
+                || STATE.turnConfidence === 'marker'
+                || STATE.turnConfidence === 'check';
+    if (!strong) {
+      log('autoplay: blocked - inferred turn', turn, 'but site clock says', siteTurn, '(unverified turn)');
+      return 'blocked';
+    }
+    const sig = sigKey(piecesSignature(pieces)) + ':' + turn;
+    if (STATE.clockVetoSig === sig) {
+      if (Date.now() - STATE.clockVetoAt < 900) {
+        log('autoplay: clock lag (' + siteTurn + ' vs board ' + turn + '), waiting for clock to catch up');
+        return 'wait';
+      }
+      log('autoplay: clock stuck on', siteTurn, 'but board turn', turn, 'is verified — trusting board');
+      return 'ok';
+    }
+    STATE.clockVetoSig = sig;
+    STATE.clockVetoAt = Date.now();
+    log('autoplay: clock lag (' + siteTurn + ' vs board ' + turn + '), waiting for clock to catch up');
+    return 'wait';
   }
 
   // seconds left on OUR clock, or null when there is no readable clock.
@@ -842,23 +934,66 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     try {
       const meEl = document.querySelector('.user-username')
                 || document.querySelector('.profile-username')
-                || document.querySelector('a.user-username');
-      const bottomEl = document.querySelector(
-        '.player-bottom .player-username, .player-bottom .user-username, ' +
-        '.player-bottom .username, .clock-bottom .username, ' +
-        '.board-player-default--bottom .username'
-      );
-      const topEl = document.querySelector(
-        '.player-top .player-username, .player-top .user-username, ' +
-        '.player-top .username, .clock-top .username, ' +
-        '.board-player-default--top .username'
-      );
-      const mine = (meEl && meEl.textContent || '').trim().toLowerCase();
-      const bottom = (bottomEl && bottomEl.textContent || '').trim().toLowerCase();
-      const top = (topEl && topEl.textContent || '').trim().toLowerCase();
+                || document.querySelector('a.user-username')
+                || document.querySelector('#navbar-username')
+                || document.querySelector('[data-testid="navbar-username"]');
+      const clean = (el) => ((el && el.textContent) || '').trim().toLowerCase().split(/\s+/)[0] || '';
+      const mine = clean(meEl);
       if (!mine) return null;
-      if (bottom && bottom === mine) return flipped ? 'b' : 'w';
-      if (top && top === mine) return flipped ? 'w' : 'b';
+      const key = (typeof location !== 'undefined' ? location.pathname : '') + '|' + flipped + '|' + mine;
+      const probe = STATE._sideProbe || (STATE._sideProbe = { key: '', at: 0, side: null });
+      if (probe.key === key) {
+        if (probe.side && Date.now() - probe.at < 5000) return probe.side;
+        if (!probe.side && Date.now() - probe.at < 800) return null;
+      }
+      const remember = (side) => { STATE._sideProbe = { key, at: Date.now(), side }; return side; };
+      const playerName = (pos) => {
+        const sel = [
+          '.player-' + pos + ' .player-username', '.player-' + pos + ' .user-username',
+          '.player-' + pos + ' .username', '.player-' + pos + ' .user-tagline-username',
+          '.player-' + pos + ' .player-tagline-username', '.player-' + pos + ' .player-tagline .username',
+          '.clock-' + pos + ' .username', '.clock-' + pos + ' .user-tagline-username',
+          '.clock-' + pos + ' .player-username',
+          '.board-player-default--' + pos + ' .username',
+          '.board-player-default--' + pos + ' .user-tagline-username',
+          '.board-player-default--' + pos + ' .player-username',
+          '.player-' + pos + '-component .username',
+          '.player-' + pos + '-component .user-tagline-username',
+          '.player-' + pos + '-component .player-username',
+          '#player-' + pos + ' .username', '#' + pos + ' .username',
+          '#player-' + pos + ' .user-tagline-username', '#' + pos + ' .user-tagline-username'
+        ].join(', ');
+        return clean(document.querySelector(sel));
+      };
+      const bottom = playerName('bottom');
+      const top = playerName('top');
+      if (bottom && bottom === mine) return remember(flipped ? 'b' : 'w');
+      if (top && top === mine) return remember(flipped ? 'w' : 'b');
+
+      // geometric fallback: a leaf element directly above/below the board whose
+      // text is the signed-in username. player rows sit next to the board; nav
+      // headers are excluded so the account menu never counts as "top player".
+      const boardEl = getBoardEl();
+      if (boardEl) {
+        const br = boardEl.getBoundingClientRect();
+        if (br.width > 0 && br.height > 0) {
+          let above = false, below = false;
+          const nodes = document.querySelectorAll('a, span, div, p');
+          for (const el of nodes) {
+            if (el.children.length > 0) continue;
+            if (clean(el) !== mine) continue;
+            if (el.closest && el.closest('header, nav, #navigation, .navigation, [class*="navbar"], [class*="top-nav"]')) continue;
+            const r = el.getBoundingClientRect();
+            if (r.width <= 0 || r.height <= 0) continue;
+            if (r.right < br.left - 40 || r.left > br.right + 40) continue;
+            if (r.top >= br.bottom - 4 && r.top - br.bottom < 180) below = true;
+            else if (r.bottom <= br.top + 4 && br.top - r.bottom < 180) above = true;
+          }
+          if (below && !above) return remember(flipped ? 'b' : 'w');
+          if (above && !below) return remember(flipped ? 'w' : 'b');
+        }
+      }
+      STATE._sideProbe = { key, at: Date.now(), side: null };
     } catch (_) {}
     return null;
   }
@@ -1135,7 +1270,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     const panel = document.createElement('div');
     panel.id = 'unc-board-panel';
     panel.innerHTML = `
-      <div class="ub-title">CHESS AI <span class="ub-ver">v4.6.3</span></div>
+      <div class="ub-title">CHESS AI <span class="ub-ver">v4.6.4</span></div>
       <div class="ub-body">
         <div class="ub-row"><span>Engine</span><b class="ub-engine">--</b></div>
         <div class="ub-row"><span>Eval</span><b class="ub-eval">--</b></div>
@@ -1335,7 +1470,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       clearArrows(boardEl);
       return;
     }
-    renderArrows(boardEl, la.pvs, la.flipped, !isBotGame());
+    renderArrows(boardEl, la.pvs, isFlipped(boardEl), !isBotGame());
   }
 
   // ============================================================
@@ -1352,6 +1487,9 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     // playing "the bottom colour" then plays the opponent's moves.
     const detected = detectUserSide(flipped) || detectUserSideFromBot(flipped);
     if (detected) {
+      if (STATE.lockedAutoSide !== detected) {
+        log('autoplay: user side', detected, '(detected; flipped=' + flipped + ')');
+      }
       STATE.lockedAutoSide = detected;
       return detected;
     }
@@ -1374,35 +1512,50 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     return side;
   }
 
-  // bot games: locate the bot's element anywhere on the page and decide
-  // whether it sits above or below the board - no chess.com row class names
-  // needed (they change between builds). the user is the opposite side.
+  // bot games: locate the bot's element in a player row next to the board and
+  // decide whether it sits above or below the board - no chess.com row class
+  // names needed (they change between builds). the user is the opposite side.
+  // the search stays inside player rows: scanning the whole page used to match
+  // sidebar/nav text like "Play Bots" and invert the player's colour.
   function detectUserSideFromBot(flipped) {
     try {
       const boardEl = getBoardEl();
       if (!boardEl) return null;
+      const br = boardEl.getBoundingClientRect();
+      if (br.width <= 0 || br.height <= 0) return null;
+      const inPlayerRow = (el) => !!(el.closest && el.closest(
+        '.player-top, .player-bottom, .board-player-default--top, .board-player-default--bottom, ' +
+        '.clock-top, .clock-bottom, [class*="player-row"], [class*="player-component"], ' +
+        '[class*="player-tagline"], [class*="user-tagline"]'
+      ));
+      const nearBoard = (el) => {
+        const r = el.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) return false;
+        if (r.right < br.left - 60 || r.left > br.right + 60) return false;
+        const cy = r.top + r.height / 2;
+        return cy > br.top - 220 && cy < br.bottom + 220;
+      };
       let botEl = null;
       const marked = document.querySelectorAll('.computer-icon, .bot-avatar, [class*="bot-icon"], .player-bot, [class*="computer-avatar"]');
       for (const el of marked) {
-        const r = el.getBoundingClientRect();
-        if (r.height > 0 && r.width > 0) { botEl = el; break; }
+        if (!inPlayerRow(el) || !nearBoard(el)) continue;
+        botEl = el; break;
       }
       if (!botEl) {
-        // text fallback: a short visible element naming a bot ("Hikaru-bot")
+        // text fallback: a short leaf element naming a bot ("Hikaru-bot")
         const all = document.querySelectorAll('a, span, div');
         for (const el of all) {
+          if (el.children.length > 0) continue;
           const t = (el.textContent || '').trim();
           if (!t || t.length > 40) continue;
           if (!/\bbot\b|computer/i.test(t)) continue;
-          if (el.children.length > 0) continue; // leaf text only
-          const r = el.getBoundingClientRect();
-          if (r.height > 0 && r.width > 0) { botEl = el; break; }
+          if (!inPlayerRow(el) || !nearBoard(el)) continue;
+          botEl = el; break;
         }
       }
       if (!botEl) return null;
-      const br = boardEl.getBoundingClientRect();
       const er = botEl.getBoundingClientRect();
-      const botAbove = er.top < br.top + br.height / 2;
+      const botAbove = (er.top + er.height / 2) < br.top + br.height / 2;
       // visual top is white on a normal board, black when flipped.
       if (botAbove) return flipped ? 'b' : 'w'; // bot on top, user at bottom
       return flipped ? 'w' : 'b';               // bot at bottom, user on top
@@ -2059,16 +2212,9 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       log('autoplay: not our turn (turn=' + turn + ' autoSide=' + autoSide + ')');
       return;
     }
-    // CROSS-CHECK: our turn is inferred from the board delta, the site's clock
-    // is not. if we think it is our move but the clock still sits on the other
-    // side, we are a ply behind and any move we inject is the opponent's.
-    const siteTurn = siteTurnFromClock(flipped);
-    if (siteTurn && siteTurn !== turn) {
-      log('autoplay: blocked - inferred turn', turn, 'but site clock says', siteTurn);
-      return;
-    }
-    // tab-focus gate: if the tab is hidden, do not schedule. the visibilitychange
-    // handler re-triggers analysis on focus return with its own think delay.
+    // CROSS-CHECK: the site clock is the second opinion, not the judge. a clock
+    // that lags a settled board must not drop the move; clockVetoesTurn gives
+    // it a grace window and trusts a verified board turn after that.
     if (STATE.tabHidden) {
       log('autoplay: tab hidden, deferring');
       return;
@@ -2082,10 +2228,26 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       }
     } catch (_) {}
 
+    const pieces = readPieces(boardEl);
+    const clockVeto = clockVetoesTurn(turn, flipped, pieces);
+    if (clockVeto !== 'ok') {
+      // retry once the clock has had time to flip instead of losing the ply.
+      // analyze() clears this timer if the board changes under it.
+      if (clockVeto === 'wait' && !STATE.pendingAutoMove) {
+        const retryBoard = boardEl, retryFlipped = flipped, retryTurn = turn, retryFen = fen, retryPvs = pvs;
+        STATE.pendingAutoMove = setTimeout(() => {
+          STATE.pendingAutoMove = null;
+          if (!STATE.autoplay || !STATE.enabled || STATE.tabHidden) return;
+          if (STATE.autoInFlight) return;
+          const b = getBoardEl() || retryBoard;
+          maybeAutoplay(retryPvs, b, retryFlipped, retryTurn, retryFen);
+        }, 300);
+      }
+      return;
+    }
     // one move per position. without this a rejected move that still slid the
     // piece re-reads as "our turn again" and autoplay fires twice for the same
     // ply, which is exactly how a double move sneaks through.
-    const pieces = readPieces(boardEl);
     const posSig = sigKey(piecesSignature(pieces)) + ':' + turn;
     if (STATE.autoDoneSig && Date.now() - (STATE.autoDoneAt || 0) > 20000) {
       STATE.autoDoneSig = null;
@@ -2172,10 +2334,17 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
         return;
       }
       // re-read the clock at fire time: the board can be visually settled while
-      // chess.com has already handed the move to the other side.
-      const currentSiteTurn = siteTurnFromClock(isFlipped(boardEl2));
-      if (currentSiteTurn && currentSiteTurn !== currentTurn) {
-        log('autoplay: aborted, site clock says', currentSiteTurn, 'not', currentTurn);
+      // chess.com has already handed the move to the other side. same veto
+      // rules as the schedule gate — a verified board turn beats a lagging clock.
+      const vetoNow = clockVetoesTurn(currentTurn, isFlipped(boardEl2), currentPieces);
+      if (vetoNow === 'blocked') {
+        log('autoplay: aborted at fire time — site clock disagrees with unverified turn', currentTurn);
+        return;
+      }
+      if (vetoNow === 'wait') {
+        log('autoplay: deferred at fire time — waiting for clock to catch up');
+        STATE.lastFen = null;
+        schedule();
         return;
       }
       STATE.autoDoneSig = posSig;
@@ -2284,6 +2453,19 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       }
     }
     const flipped = isFlipped(boardEl);
+    // orientation flip: the FEN body does not change when the board rotates,
+    // so the cached lastFen would skip the redraw and arrows would stay drawn
+    // for the old orientation (looking like they point at the wrong side).
+    if ((STATE._lastFlipped === 'w' || STATE._lastFlipped === 'b') && STATE._lastFlipped !== flipped) {
+      log('orientation changed', STATE._lastFlipped, '->', flipped, '— redrawing for the new view');
+      STATE.lastFen = null;
+      if (STATE.lastArrow) STATE.lastArrow.flipped = flipped;
+      clearArrows(boardEl);
+      STATE._lastFlipped = flipped;
+      schedule();
+      return;
+    }
+    STATE._lastFlipped = flipped;
     // analysis sandbox: both sides are "ours" for display; no autoplay.
     const analysisMode = isAnalysisBoard();
     // TURN: settled board delta is the arbiter (one move = one flip), the DOM
@@ -2297,6 +2479,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       const corrected = turn === 'w' ? 'b' : 'w';
       log('turn corrected by check: ', turn, '->', corrected);
       turn = corrected;
+      STATE.turnConfidence = 'check';
       fen = boardToFEN(pieces, turn, detectEpSquare(pieces, turn, boardEl));
     }
     // SAFETY: if the FEN turn is wrong, the engine returns a move for the wrong side.
@@ -2790,22 +2973,19 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     }
   }
   document.addEventListener('visibilitychange', handleVisibilityChange);
+  // window blur is NOT a pause. when screen-sharing a meeting, clicking the
+  // meeting window blurs the chess tab while the board stays fully visible;
+  // cancelling the pending autoplay here dropped a move on every glance at
+  // chat. visibilitychange above already covers a genuinely hidden tab.
   window.addEventListener('blur', () => {
-    // blur without visibilitychange (e.g. another window focused) — treat as
-    // a soft hide but don't fully pause, just suppress new autoplay scheduling.
-    if (!STATE.tabHidden) {
-      log('window blurred — suppressing autoplay scheduling');
-      if (STATE.pendingAutoMove) {
-        clearTimeout(STATE.pendingAutoMove);
-        STATE.pendingAutoMove = null;
-      }
-    }
+    if (!STATE.tabHidden) log('window blurred (board still visible) — autoplay keeps running');
   });
+  // focus return: nothing to reset. wiping boardSignature here used to throw
+  // away the delta snapshot and force a heuristic turn guess on every click
+  // back to the tab; the board state is untouched, so leave it alone.
   window.addEventListener('focus', () => {
     if (!STATE.tabHidden && document.visibilityState === 'visible') {
-      const delay = 800 + Math.random() * 1200;
-      log('window focused — re-triggering analysis in', Math.round(delay), 'ms');
-      setTimeout(() => { if (!STATE.tabHidden) { STATE.lastFen = null; STATE.boardSignature = null; schedule(); } }, delay);
+      log('window focused — board state kept');
     }
   });
 })();

@@ -13,7 +13,7 @@
 [![License: MIT](https://img.shields.io/badge/wrapper-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 [![Stockfish: GPL-3.0](https://img.shields.io/badge/stockfish-GPL--3.0-green.svg)](https://www.gnu.org/licenses/gpl-3.0.html)
 [![Manifest V3](https://img.shields.io/badge/manifest-v3-purple.svg)](https://developer.chrome.com/docs/extensions/mv3/intro/)
-[![Version](https://img.shields.io/badge/version-4.6.3-fuchsia.svg)](#releases)
+[![Version](https://img.shields.io/badge/version-4.6.4-fuchsia.svg)](#releases)
 
 ---
 
@@ -38,7 +38,7 @@ chess.ai is a content script + engine transport layer that injects real UCI ches
 
 > Works in any Chromium browser: Chrome, Edge, Brave, Arc.
 
-1. **Download** the latest `chess-ai-helper-v4.6.3.zip` from [Releases](../../releases/latest), or `git clone` this repo.
+1. **Download** the latest `chess-ai-helper-v4.6.4.zip` from [Releases](../../releases/latest), or `git clone` this repo.
 2. **Unzip** to a stable folder (you can't delete it later — Chrome loads from this path on every launch).
 3. Open `chrome://extensions` in your address bar.
 4. Flip **Developer mode** on (top-right toggle).
@@ -76,7 +76,7 @@ chess.com  →  content.js  →  engines/engine-manager.js  →  engine  →  HU
 
 ```
 chess-ai-helper/
-├── manifest.json              # Manifest V3 (4.6.3) — loads registry + manager before content.js
+├── manifest.json              # Manifest V3 (4.6.4) — loads registry + manager before content.js
 ├── background.js              # Service worker (lifecycle, message routing, UCI bridge relay)
 ├── content.js                 # chess.com DOM probe, FEN builder, arrow renderer, EngineManager boot
 ├── engine.js                  # Legacy Web Worker bootstrap (bundled Stockfish loader)
