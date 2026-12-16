@@ -69,7 +69,7 @@
 //    checked at fire time, and a miss retries twice with backoff. the next
 //    settled pass owns the post-move position, so it cannot double-fire.
 
-const BOARD_ASSIST_VERSION = '4.6.2';
+const BOARD_ASSIST_VERSION = '4.6.3';
 console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'background:linear-gradient(135deg,#0f2027,#203a43,#2c5364);color:#00f5d4;font-weight:bold;padding:3px 8px;border-radius:4px;font-size:13px;');
 
 (() => {
@@ -232,6 +232,63 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     if (find('k', 4, 7) && find('r', 0, 7)) castle += 'q';
     if (!castle) castle = '-';
     return `${fen} ${turn} ${castle} ${epSquare || '-'} 0 1`;
+  }
+
+  // true if `color`'s king is attacked. used to catch a wrong side-to-move
+  // before the FEN reaches the engine: chess.com's clock occasionally lags
+  // one ply, and a FEN with the OPPONENT's king in check is illegal
+  // ("King can be captured") and kills the wasm worker.
+  function kingAttacked(pieces, color) {
+    const king = pieces.find(p => p.char === (color === 'w' ? 'K' : 'k'));
+    if (!king) return false;
+    const at = {};
+    for (const p of pieces) at[p.file + ',' + p.rank] = p.char;
+    const own = (f, r) => {
+      const c = at[f + ',' + r];
+      return c && (color === 'w' ? c === c.toUpperCase() : c === c.toLowerCase());
+    };
+    const enemy = (f, r) => {
+      const c = at[f + ',' + r];
+      return c && (color === 'w' ? c === c.toLowerCase() : c === c.toUpperCase());
+    };
+    const kf = king.file, kr = king.rank;
+    for (const p of pieces) {
+      if (own(p.file, p.rank)) continue;
+      const type = p.char.toLowerCase();
+      const df = kf - p.file, dr = kr - p.rank;
+      if (type === 'p') {
+        const dir = p.char === 'P' ? 1 : -1;
+        if (dr === dir && Math.abs(df) === 1) return true;
+      } else if (type === 'n') {
+        if ((Math.abs(df) === 1 && Math.abs(dr) === 2) ||
+            (Math.abs(df) === 2 && Math.abs(dr) === 1)) return true;
+      } else if (type === 'k') {
+        if (Math.abs(df) <= 1 && Math.abs(dr) <= 1) return true;
+      } else {
+        const dirs = [];
+        if (type === 'b' || type === 'q') {
+          dirs.push([1,1],[1,-1],[-1,1],[-1,-1]);
+        }
+        if (type === 'r' || type === 'q') {
+          dirs.push([1,0],[-1,0],[0,1],[0,-1]);
+        }
+        for (const [sf, sr] of dirs) {
+          let f = p.file + sf, r = p.rank + sr;
+          while (f >= 0 && f < 8 && r >= 0 && r < 8) {
+            if (f === kf && r === kr) return true;
+            if (at[f + ',' + r]) break;
+            f += sf; r += sr;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  // a legal position can never leave the side NOT to move in check. if it is,
+  // the inferred side-to-move is a ply behind the board and must be flipped.
+  function turnWrongByCheck(pieces, turn) {
+    return kingAttacked(pieces, turn === 'w' ? 'b' : 'w');
   }
 
   // reject FENs the engine aborts on. during a promotion render the board can
@@ -1078,7 +1135,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     const panel = document.createElement('div');
     panel.id = 'unc-board-panel';
     panel.innerHTML = `
-      <div class="ub-title">CHESS AI <span class="ub-ver">v4.6.2</span></div>
+      <div class="ub-title">CHESS AI <span class="ub-ver">v4.6.3</span></div>
       <div class="ub-body">
         <div class="ub-row"><span>Engine</span><b class="ub-engine">--</b></div>
         <div class="ub-row"><span>Eval</span><b class="ub-eval">--</b></div>
@@ -2233,6 +2290,15 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     // heuristics only seed the first pass, and the marker is a one-shot.
     let turn = resolveTurn(pieces, flipped, boardEl);
     let fen = boardToFEN(pieces, turn, detectEpSquare(pieces, turn, boardEl));
+    // the clock can lag one ply. if the opponent's king is in check while we
+    // think it's our move, the turn is stale: flip it or the engine aborts on
+    // an illegal FEN and the whole wasm worker dies.
+    if (turnWrongByCheck(pieces, turn)) {
+      const corrected = turn === 'w' ? 'b' : 'w';
+      log('turn corrected by check: ', turn, '->', corrected);
+      turn = corrected;
+      fen = boardToFEN(pieces, turn, detectEpSquare(pieces, turn, boardEl));
+    }
     // SAFETY: if the FEN turn is wrong, the engine returns a move for the wrong side.
     // Cross-check: if there's a king in check or the position looks like the opposite
     // side should move, flip. But the most reliable signal: if we already have a lastFen
@@ -2382,7 +2448,10 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       }
       // also verify the board hasn't changed since we started searching
       const currentPieces = readPieces(boardEl);
-      const currentTurn = resolveTurn(currentPieces, flipped, boardEl);
+      let currentTurn = resolveTurn(currentPieces, flipped, boardEl);
+      if (turnWrongByCheck(currentPieces, currentTurn)) {
+        currentTurn = currentTurn === 'w' ? 'b' : 'w';
+      }
       const currentFen = boardToFEN(currentPieces, currentTurn, detectEpSquare(currentPieces, currentTurn, boardEl));
       if (currentFen !== fen) {
         log('board changed during search, discarding result. was:', fen, 'now:', currentFen);
