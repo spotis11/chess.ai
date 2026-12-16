@@ -553,6 +553,62 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
+  // authoritative player colour from the page's own game object. isolated-world
+  // content scripts cannot read wc-chess-board.game (MAIN-world expando), and
+  // username matching is unreliable when chess.com puts generic .user-username
+  // classes on the player rows. ask the page itself in MAIN world.
+  if (msg.type === 'PROBE_SIDE') {
+    chrome.scripting.executeScript({
+      target: { tabId },
+      world: 'MAIN',
+      func: () => {
+        const out = { ok: true, playingAs: null, user: null, navUser: null, players: [], flipped: null };
+        try {
+          const u = window.chesscom && window.chesscom.user;
+          out.user = (u && (u.username || u.userName || u.login)) || null;
+        } catch (_) {}
+        try {
+          const du = document.querySelector('[data-username]');
+          if (du) out.navUser = du.getAttribute('data-username');
+          if (!out.navUser) {
+            for (const s of ['.home-username-link', '.nav-profile-username', '#navbar-username', '[data-testid="navbar-username"]']) {
+              const el = document.querySelector(s);
+              if (el && el.textContent.trim()) { out.navUser = el.textContent.trim(); break; }
+            }
+          }
+        } catch (_) {}
+        try {
+          const board = document.querySelector('wc-chess-board') || document.querySelector('chess-board');
+          if (board) {
+            out.flipped = !!(board.classList && board.classList.contains('flipped'))
+                       || (board.hasAttribute && (board.hasAttribute('flipped') || String(board.getAttribute('orientation') || '').toLowerCase() === 'black'));
+            if (board.game && typeof board.game.getPlayingAs === 'function') {
+              out.playingAs = board.game.getPlayingAs();
+            }
+          }
+        } catch (_) {}
+        try {
+          const sel = [
+            '.user-username-component', 'cc-user-username-component',
+            '[data-test-element="user-tagline-username"]', '[data-testid*="user-tagline-username"]',
+            '.player-tagline-username', '.player-component .username', '[class*="playerName"]'
+          ].join(', ');
+          const boardEl = document.querySelector('wc-chess-board') || document.querySelector('chess-board');
+          const boardRect = boardEl ? boardEl.getBoundingClientRect() : { left: -1e6, right: 1e6, top: -1e6, bottom: 1e6 };
+          out.players = Array.from(document.querySelectorAll(sel)).map(el => {
+            const r = el.getBoundingClientRect();
+            return { name: (el.textContent || '').trim(), top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height };
+          }).filter(p => p.name && p.width > 0 && p.height > 0 && p.right >= boardRect.left - 80 && p.left <= boardRect.right + 80);
+        } catch (_) {}
+        return out;
+      }
+    }).then(res => {
+      const out = (res && res[0] && res[0].result) || { ok: false, err: 'no result' };
+      sendResponse(out);
+    }).catch(e => sendResponse({ ok: false, err: String(e && e.message || e) }));
+    return true; // async
+  }
+
   // lichess cloud-eval from the service worker: a content script's fetch is
   // subject to the page's CORS policy (chess.com blocks lichess), while the
   // worker's fetch is covered by the extension's host permissions.

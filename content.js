@@ -69,7 +69,7 @@
 //    checked at fire time, and a miss retries twice with backoff. the next
 //    settled pass owns the post-move position, so it cannot double-fire.
 
-const BOARD_ASSIST_VERSION = '4.6.4';
+const BOARD_ASSIST_VERSION = '4.6.5';
 console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'background:linear-gradient(135deg,#0f2027,#203a43,#2c5364);color:#00f5d4;font-weight:bold;padding:3px 8px;border-radius:4px;font-size:13px;');
 
 (() => {
@@ -111,6 +111,9 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     stealthOnShare: true,    // auto-stealth while a screen capture is live
     lastArrow: null,         // {pvs, flipped, at} last drawn viewer arrow
     lockedAutoSide: null,    // resolved player side, locked per game
+    authoritativeSide: null, // colour from chess.com's own game object (MAIN-world probe)
+    sideProbeAt: 0,          // last PROBE_SIDE attempt
+    sideProbeBusy: false,
     alwaysBestMove: true,    // strength-first: never detour off rank 1
     justPlayed: null,        // {from,to,char,moverSide,at} of our last landed move
     autoDoneSig: null,       // position autoplay already fired on - one shot per ply
@@ -557,6 +560,8 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     STATE.clockVetoAt = 0;
     STATE.turnConfidence = null;
     STATE._sideProbe = { key: '', at: 0, side: null };
+    STATE.authoritativeSide = null; // re-ask chess.com on a new game (colour may change)
+    probeAuthoritativeSide(true);
     if (STATE.pendingAutoMove) {
       clearTimeout(STATE.pendingAutoMove);
       STATE.pendingAutoMove = null;
@@ -927,18 +932,71 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     return names.length >= 2 ? names.slice(0, 2).sort().join('') : null;
   }
 
+  function cleanName(v) {
+    return String(v || '').trim().toLowerCase().split(/\s+/)[0] || '';
+  }
+
+  // The signed-in account. chess.com 2026.12 puts generic .user-username classes
+  // on the PLAYER ROWS too, so querySelector('.user-username') often returns the
+  // opponent's name (first in DOM = top row). That made us play White while the
+  // user was Black. Prefer nav/body data attributes and nav links instead.
+  function signedInUser() {
+    try {
+      const byData = document.querySelector('[data-username]');
+      if (byData) {
+        const v = byData.getAttribute('data-username');
+        if (v) return cleanName(v);
+      }
+      for (const s of ['.home-username-link', '.nav-profile-username', '#navbar-username', '[data-testid="navbar-username"]']) {
+        const el = document.querySelector(s);
+        const v = cleanName(el && el.textContent);
+        if (v) return v;
+      }
+      for (const a of document.querySelectorAll('a[href*="/member/"]')) {
+        if (!a.closest('header, nav, #navigation, [class*="navbar"], [class*="nav-"]')) continue;
+        const m = (a.getAttribute('href') || '').match(/\/member\/([^/?#]+)/);
+        if (m) return m[1].toLowerCase();
+      }
+    } catch (_) {}
+    return '';
+  }
+
+  // player-row username components, sorted by screen position (top row first).
+  // class names change between chess.com builds, so several are listed; the
+  // geometry (near the board) keeps nav/sidebar names out of the pair.
+  function playerNameNodes() {
+    const sel = [
+      '.user-username-component', 'cc-user-username-component',
+      '[data-test-element="user-tagline-username"]', '[data-testid*="user-tagline-username"]',
+      '.player-tagline-username', '.player-component .username',
+      '.player-bottom .player-username', '.player-top .player-username',
+      '.board-player-default--bottom .username', '.board-player-default--top .username',
+      '[class*="playerName"]'
+    ].join(', ');
+    const boardEl = getBoardEl();
+    const br = boardEl ? boardEl.getBoundingClientRect() : null;
+    const out = [];
+    try {
+      document.querySelectorAll(sel).forEach(el => {
+        const name = cleanName(el && el.textContent);
+        if (!name) return;
+        const r = el.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) return;
+        if (br && br.width > 0 && (r.right < br.left - 80 || r.left > br.right + 80)) return;
+        if (br && br.height > 0 && (r.bottom < br.top - 220 || r.top > br.bottom + 220)) return;
+        out.push({ name, top: r.top, bottom: r.bottom });
+      });
+    } catch (_) {}
+    out.sort((a, b) => a.top - b.top);
+    return out;
+  }
+
   // which colour is the user? bottom player if the username matches the
   // signed-in account, else top. null when the header/name pair cannot be
   // resolved (logged out, bot game without a name node, etc.).
   function detectUserSide(flipped) {
     try {
-      const meEl = document.querySelector('.user-username')
-                || document.querySelector('.profile-username')
-                || document.querySelector('a.user-username')
-                || document.querySelector('#navbar-username')
-                || document.querySelector('[data-testid="navbar-username"]');
-      const clean = (el) => ((el && el.textContent) || '').trim().toLowerCase().split(/\s+/)[0] || '';
-      const mine = clean(meEl);
+      const mine = signedInUser();
       if (!mine) return null;
       const key = (typeof location !== 'undefined' ? location.pathname : '') + '|' + flipped + '|' + mine;
       const probe = STATE._sideProbe || (STATE._sideProbe = { key: '', at: 0, side: null });
@@ -946,29 +1004,23 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
         if (probe.side && Date.now() - probe.at < 5000) return probe.side;
         if (!probe.side && Date.now() - probe.at < 800) return null;
       }
-      const remember = (side) => { STATE._sideProbe = { key, at: Date.now(), side }; return side; };
-      const playerName = (pos) => {
-        const sel = [
-          '.player-' + pos + ' .player-username', '.player-' + pos + ' .user-username',
-          '.player-' + pos + ' .username', '.player-' + pos + ' .user-tagline-username',
-          '.player-' + pos + ' .player-tagline-username', '.player-' + pos + ' .player-tagline .username',
-          '.clock-' + pos + ' .username', '.clock-' + pos + ' .user-tagline-username',
-          '.clock-' + pos + ' .player-username',
-          '.board-player-default--' + pos + ' .username',
-          '.board-player-default--' + pos + ' .user-tagline-username',
-          '.board-player-default--' + pos + ' .player-username',
-          '.player-' + pos + '-component .username',
-          '.player-' + pos + '-component .user-tagline-username',
-          '.player-' + pos + '-component .player-username',
-          '#player-' + pos + ' .username', '#' + pos + ' .username',
-          '#player-' + pos + ' .user-tagline-username', '#' + pos + ' .user-tagline-username'
-        ].join(', ');
-        return clean(document.querySelector(sel));
+      const remember = (side) => {
+        STATE._sideProbe = { key, at: Date.now(), side };
+        return side;
       };
-      const bottom = playerName('bottom');
-      const top = playerName('top');
-      if (bottom && bottom === mine) return remember(flipped ? 'b' : 'w');
-      if (top && top === mine) return remember(flipped ? 'w' : 'b');
+      const bottomColor = flipped ? 'b' : 'w';
+      const players = playerNameNodes();
+      if (players.length >= 2) {
+        const topName = players[0].name;
+        const bottomName = players[players.length - 1].name;
+        let side = null;
+        if (bottomName === mine) side = bottomColor;
+        else if (topName === mine) side = (bottomColor === 'w' ? 'b' : 'w');
+        if (side) {
+          log('side detect: me=' + mine, 'top=' + topName, 'bottom=' + bottomName, 'flipped=' + flipped, '-> ' + side);
+          return remember(side);
+        }
+      }
 
       // geometric fallback: a leaf element directly above/below the board whose
       // text is the signed-in username. player rows sit next to the board; nav
@@ -981,7 +1033,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
           const nodes = document.querySelectorAll('a, span, div, p');
           for (const el of nodes) {
             if (el.children.length > 0) continue;
-            if (clean(el) !== mine) continue;
+            if (cleanName(el) !== mine) continue;
             if (el.closest && el.closest('header, nav, #navigation, .navigation, [class*="navbar"], [class*="top-nav"]')) continue;
             const r = el.getBoundingClientRect();
             if (r.width <= 0 || r.height <= 0) continue;
@@ -989,13 +1041,57 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
             if (r.top >= br.bottom - 4 && r.top - br.bottom < 180) below = true;
             else if (r.bottom <= br.top + 4 && br.top - r.bottom < 180) above = true;
           }
-          if (below && !above) return remember(flipped ? 'b' : 'w');
-          if (above && !below) return remember(flipped ? 'w' : 'b');
+          if (below && !above) return remember(bottomColor);
+          if (above && !below) return remember(bottomColor === 'w' ? 'b' : 'w');
         }
       }
       STATE._sideProbe = { key, at: Date.now(), side: null };
     } catch (_) {}
     return null;
+  }
+
+  // Ask chess.com itself (MAIN world) which colour the account is playing.
+  // wc-chess-board.game.getPlayingAs() is authoritative; username matching is
+  // only a fallback. the probe is throttled and overrides any earlier lock.
+  function probeAuthoritativeSide(force) {
+    if (STATE.sideProbeBusy) return;
+    if (!force && STATE.authoritativeSide) return;
+    if (!force && Date.now() - (STATE.sideProbeAt || 0) < 2500) return;
+    STATE.sideProbeAt = Date.now();
+    STATE.sideProbeBusy = true;
+    try {
+      chrome.runtime.sendMessage({ type: 'PROBE_SIDE' }, (resp) => {
+        STATE.sideProbeBusy = false;
+        if (chrome.runtime.lastError) return;
+        if (!resp || !resp.ok) return;
+        let side = null;
+        const pa = resp.playingAs;
+        if (pa === 'b' || pa === 2 || String(pa || '').toLowerCase() === 'black') side = 'b';
+        else if (pa === 'w' || pa === 1 || String(pa || '').toLowerCase() === 'white') side = 'w';
+        let fromNames = null;
+        const me = cleanName(resp.user || resp.navUser);
+        if (me && resp.players && resp.players.length >= 2) {
+          const players = resp.players.slice().sort((a, b) => a.top - b.top);
+          const bottomColor = resp.flipped ? 'b' : 'w';
+          const topName = cleanName(players[0].name);
+          const bottomName = cleanName(players[players.length - 1].name);
+          if (bottomName === me) fromNames = bottomColor;
+          else if (topName === me) fromNames = bottomColor === 'w' ? 'b' : 'w';
+        }
+        const found = side || fromNames;
+        if (!found) return;
+        STATE.authoritativeSide = found;
+        if (STATE.lockedAutoSide !== found) {
+          log('autoplay: page says we play', found, '(playingAs=' + pa + ', user=' + me + ')');
+          STATE.lockedAutoSide = found;
+          STATE._sideProbe = { key: '', at: 0, side: null };
+          STATE.lastFen = null;
+          schedule();
+        }
+      });
+    } catch (_) {
+      STATE.sideProbeBusy = false;
+    }
   }
 
   // verify a move is legal for the side to move, given the pieces on the board.
@@ -1270,7 +1366,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     const panel = document.createElement('div');
     panel.id = 'unc-board-panel';
     panel.innerHTML = `
-      <div class="ub-title">CHESS AI <span class="ub-ver">v4.6.4</span></div>
+      <div class="ub-title">CHESS AI <span class="ub-ver">v4.6.5</span></div>
       <div class="ub-body">
         <div class="ub-row"><span>Engine</span><b class="ub-engine">--</b></div>
         <div class="ub-row"><span>Eval</span><b class="ub-eval">--</b></div>
@@ -1482,6 +1578,13 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
   function determineAutoSide(flipped) {
     if (STATE.autoplaySide === 'white') return 'w';
     if (STATE.autoplaySide === 'black') return 'b';
+    // chess.com's own game object is the ground truth for the player's colour.
+    // kick off the (throttled) MAIN-world probe on the first auto call.
+    if (STATE.authoritativeSide) {
+      STATE.lockedAutoSide = STATE.authoritativeSide;
+      return STATE.authoritativeSide;
+    }
+    probeAuthoritativeSide();
     // auto: ask the page who the user is before trusting the flip. a manually
     // flipped board puts black at the bottom while the user is still white;
     // playing "the bottom colour" then plays the opponent's moves.
@@ -2855,6 +2958,10 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     setInterval(() => {
       if (!getBoardEl()) { attached = false; clearArrows(null); attach(); }
     }, 2000);
+    // retry the MAIN-world colour probe if the page loaded its game object
+    // after the first pass (bullet games start before all components settle).
+    setInterval(() => { if (!STATE.authoritativeSide) probeAuthoritativeSide(true); }, 5000);
+    probeAuthoritativeSide(true);
     schedule();
     log('attached to', boardEl.tagName, boardEl.className);
     // one-time board probe: ask background to run a MAIN-world diagnostic
