@@ -164,11 +164,10 @@ void engine_handle_line(char *line) {
     s = next_token(s, t, sizeof t);
     if (evi_strcmp(t, "startpos") == 0) {
       pos_start(&g_pos);
+      nnue_refresh_position(&g_pos);
       g_game_len = 0;
       push_key(&g_pos);
-      const char *mp = s;
-      while (*mp && !(starts(mp, "moves"))) mp++;
-      if (starts(mp, "moves")) s = mp + 5;
+      /* leave s pointing at "moves ..." so the shared parser below picks it up */
     } else if (evi_strcmp(t, "fen") == 0) {
       char fen[256] = {0};
       int n = 0;
