@@ -255,8 +255,6 @@ static int search(Position *p, int depth, int alpha, int beta, int ply, int can_
   int legal = 0;
   int best = -INF;
   Move bestm = MOVE_NONE;
-  Move quiets[64];
-  int quiet_n = 0;
 
   for (int i = 0; i < ml.count; i++) {
     Move m = ml.moves[i];
