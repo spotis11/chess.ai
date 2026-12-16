@@ -280,6 +280,16 @@ static int search(Position *p, int depth, int alpha, int beta, int ply, int can_
     ml.moves[bi] = ml.moves[i]; scores[bi] = scores[i];
     ml.moves[i] = m; scores[i] = osc;
 
+    if (!in_chk && legal > 0) {
+      int cap = p->board[TO(m)];
+      if (IS_EP(m)) cap = MAKE_PIECE(p->side ^ 1, PAWN);
+      int quiet_m = !cap && !IS_PROMO(m);
+      /* late move pruning: quiets at low depth after enough moves */
+      if (quiet_m && depth <= 4 && moves_searched >= 4 + depth * depth * 2) continue;
+      /* prune clearly losing captures at low depth */
+      if (cap && depth <= 5 && see(p, m) < 0) continue;
+    }
+
     Position *q = p;
     Undo u;
     int us = p->side;
@@ -506,28 +516,42 @@ void search_go(const Position *root_pos, const GoParams *go) {
   int completed_depth = 0;
   int prev_score = 0;
   for (int depth = 1; depth <= g_max_depth; depth++) {
+    int delta = 25;
     int alpha = -INF, beta = INF;
-    for (int i = 0; i < g_root_count; i++) {
-      if (evi_stop_flag) { g_search.stopped = 1; break; }
-      Position *q = &pos;
-      Undo u;
-      make_move(q, g_roots[i].move, &u);
-      keys[1] = q->key;
-      int score;
-      if (multipv > 1) {
-        score = -search(q, depth - 1, -INF, INF, 1, 1, keys);
-      } else if (i == 0) {
-        score = -search(q, depth - 1, -beta, -alpha, 1, 1, keys);
-      } else {
-        score = -search(q, depth - 1, -alpha - 1, -alpha, 1, 1, keys);
-        if (score > alpha && score < beta) score = -search(q, depth - 1, -beta, -alpha, 1, 1, keys);
+    int aspire = depth >= 5 && multipv == 1;
+    if (aspire) { alpha = prev_score - delta; beta = prev_score + delta; }
+    int fail = 0;
+    for (;;) {
+      int a = alpha;
+      for (int i = 0; i < g_root_count; i++) {
+        if (evi_stop_flag) { g_search.stopped = 1; break; }
+        Position *q = &pos;
+        Undo u;
+        make_move(q, g_roots[i].move, &u);
+        keys[1] = q->key;
+        int score;
+        if (multipv > 1) {
+          score = -search(q, depth - 1, -INF, INF, 1, 1, keys);
+        } else if (i == 0) {
+          score = -search(q, depth - 1, -beta, -a, 1, 1, keys);
+        } else {
+          score = -search(q, depth - 1, -a - 1, -a, 1, 1, keys);
+          if (score > a && score < beta) score = -search(q, depth - 1, -beta, -a, 1, 1, keys);
+        }
+        unmake_move(q, g_roots[i].move, &u);
+        if (g_search.stopped) break;
+        g_roots[i].score = score;
+        g_roots[i].pv_len = g_pv_len[1];
+        for (int j = 0; j < g_pv_len[1] && j < 31; j++) g_roots[i].pv[j] = g_pv_table[1][j];
+        if (score > a) a = score;
       }
-      unmake_move(q, g_roots[i].move, &u);
       if (g_search.stopped) break;
-      g_roots[i].score = score;
-      g_roots[i].pv_len = g_pv_len[1];
-      for (int j = 0; j < g_pv_len[1] && j < 31; j++) g_roots[i].pv[j] = g_pv_table[1][j];
-      if (score > alpha) alpha = score;
+      sort_roots();
+      if (!aspire || fail >= 3) break;
+      /* aspiration fail: widen the window and re-search the same depth */
+      if (g_roots[0].score <= alpha) { alpha -= delta; delta *= 2; fail++; }
+      else if (g_roots[0].score >= beta) { beta += delta; delta *= 2; fail++; }
+      else break;
     }
     if (g_search.stopped) break;
     sort_roots();
