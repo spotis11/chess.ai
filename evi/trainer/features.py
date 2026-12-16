@@ -23,8 +23,13 @@ def flip(sq: int) -> int:
 
 
 def encode_board(board: chess.Board, perspective: int):
-    """Return the up-to-32 feature indices for one perspective."""
-    king = board.king(perspective)
+    """Return the up-to-32 feature indices for one perspective.
+
+    perspective is 0 for white, 1 for black. python-chess colors are booleans
+    (WHITE is True/1, BLACK False/0), so map explicitly - passing 0 straight
+    to board.king() would ask for the black king.
+    """
+    king = board.king(chess.WHITE if perspective == 0 else chess.BLACK)
     if king is None:
         return [0]
     krel = king if perspective == 0 else flip(king)

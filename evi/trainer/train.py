@@ -14,7 +14,7 @@ from features import encode_pair
 from gen_data import read_shard
 from model import EviNet
 
-CACHE_VERSION = 1
+CACHE_VERSION = 2  # v2: fixed king lookup (python-chess colors are booleans)
 
 
 def load_records(shard_dir, limit=0):
@@ -80,15 +80,15 @@ def export_evi(net, path, scale=256):
 def quant_check(net, us, them, limit=4096):
     with torch.no_grad():
         ref = net(torch.from_numpy(us[:limit]).long(), torch.from_numpy(them[:limit]).long()).numpy()
-    # emulate int16 path
-    w = np.clip(np.round(net.feat.weight.detach().numpy() * 256), -32767, 32767)
-    b = np.clip(np.round(net.bias.detach().numpy() * 256), -32767, 32767)
-    ow = np.clip(np.round(net.out.weight.detach().numpy().reshape(-1) * 256), -32767, 32767)
+    # emulate int16 path (numpy int32 accumulators, int64 dot product)
+    w = np.clip(np.round(net.feat.weight.detach().numpy() * 256), -32767, 32767).astype(np.int32)
+    b = np.clip(np.round(net.bias.detach().numpy() * 256), -32767, 32767).astype(np.int32)
+    ow = np.clip(np.round(net.out.weight.detach().numpy().reshape(-1) * 256), -32767, 32767).astype(np.int64)
     ob = int(round(float(net.out.bias.detach().numpy().reshape(-1)[0]) * 65536))
     out = []
     for i in range(min(limit, len(us))):
-        a = b.copy()
-        c = b.copy()
+        a = b.astype(np.int32)
+        c = b.astype(np.int32)
         for j in us[i]:
             if j:
                 a += w[j]
@@ -158,7 +158,7 @@ def main():
             torch.nn.utils.clip_grad_norm_(net.parameters(), 5.0)
             opt.step()
             sched.step()
-            total += float(loss) * len(idx)
+            total += float(loss.detach()) * len(idx)
             seen += len(idx)
         net.eval()
         with torch.no_grad():
