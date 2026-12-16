@@ -69,7 +69,7 @@
 //    checked at fire time, and a miss retries twice with backoff. the next
 //    settled pass owns the post-move position, so it cannot double-fire.
 
-const BOARD_ASSIST_VERSION = '4.6.1';
+const BOARD_ASSIST_VERSION = '4.6.2';
 console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'background:linear-gradient(135deg,#0f2027,#203a43,#2c5364);color:#00f5d4;font-weight:bold;padding:3px 8px;border-radius:4px;font-size:13px;');
 
 (() => {
@@ -633,10 +633,14 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     // reloaded flipped: turn stayed wrong, autoplay moved the wrong side, and
     // the "already played this position" latch ate the new game's first move.
     if (isStartPosition(pieces)) {
-      if (sig !== STATE.boardSignature || STATE.knownTurn !== 'w') {
+      // never reset while our own move is in flight/scheduled: the board
+      // still shows the pre-move position for a beat, which used to look
+      // like "new game" and wipe the pending autoplay every move.
+      const _busy = STATE.autoInFlight || STATE.pendingAutoMove || STATE.justPlayed;
+      if (!_busy && (sig !== STATE.boardSignature || STATE.knownTurn !== 'w')) {
         resetGameState();
-        syncBoardState(pieces, 'w');
       }
+      syncBoardState(pieces, 'w');
       return 'w';
     }
     if (diff === 0) return STATE.knownTurn || heuristic;
@@ -1074,7 +1078,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     const panel = document.createElement('div');
     panel.id = 'unc-board-panel';
     panel.innerHTML = `
-      <div class="ub-title">CHESS AI <span class="ub-ver">v4.6.1</span></div>
+      <div class="ub-title">CHESS AI <span class="ub-ver">v4.6.2</span></div>
       <div class="ub-body">
         <div class="ub-row"><span>Engine</span><b class="ub-engine">--</b></div>
         <div class="ub-row"><span>Eval</span><b class="ub-eval">--</b></div>
@@ -1296,8 +1300,17 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     }
     // no confident signal: lock the flip-based guess for the game. chess.com
     // flips the board mid-game (seen in the logs), and re-deriving let
-    // autoplay switch sides and move both colours.
-    if (STATE.lockedAutoSide) return STATE.lockedAutoSide;
+    // autoplay switch sides and move both colours. but before any real move
+    // exists, an orientation change means the guess was simply wrong (e.g.
+    // the game started before the flipped class landed) - re-lock there.
+    if (STATE.lockedAutoSide) {
+      const bottom = flipped ? 'b' : 'w';
+      if (bottom !== STATE.lockedAutoSide && totalPlies <= 2) {
+        log('autoplay: re-locking side to', bottom, '(orientation changed before moves)');
+        STATE.lockedAutoSide = bottom;
+      }
+      return STATE.lockedAutoSide;
+    }
     const side = flipped ? 'b' : 'w';
     STATE.lockedAutoSide = side;
     log('autoplay: side locked to', side, '(no user signal)');
