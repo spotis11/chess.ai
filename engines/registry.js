@@ -25,6 +25,106 @@
 
   const ENGINES = {
     // ------------------------------------------------------------------
+    // EVI M1 - our flagship. independent alpha-beta/LMR/null-move search
+    // with an incrementally updated NNUE-style value net distilled from
+    // Stockfish-labelled positions (evi/ in this repo). no Stockfish code
+    // is included; see evi/LICENSE-NOTES.md for the split. native binary
+    // behind the bridge; the manager falls back to the bundled wasm when
+    // the binary or the bridge is missing.
+    // ------------------------------------------------------------------
+    evim1: {
+      id: 'evim1',
+      name: 'Evi M1',
+      role: 'power',
+      blurb: 'Evi M1. Our flagship NNUE engine, trained on Stockfish-labelled data. Default pick when the bridge is running.',
+      accent: '#f59e0b',
+      transport: 'bridge',
+      engine: 'evi',
+      protocol: 'uci',
+      requiresBridge: true,
+      bridge: {
+        bin: 'evi',
+        args: []
+      },
+      elo: { min: 600, max: 3500, default: 3500, step: 25 },
+      maxMultiPV: 32,
+      supportsNodeLimit: true,
+      defaultOptions: {
+        Threads: 1,
+        Hash: 256,
+        MultiPV: 3,
+        'Skill Level': 20,
+        UCI_LimitStrength: false,
+        UCI_Elo: 3500,
+        'Move Overhead': 10,
+        Ponder: false,
+        UCI_ShowWDL: false
+      },
+      options: [
+        { key: 'Threads', label: 'Threads', type: 'int', min: 1, max: 1 },
+        { key: 'Hash', label: 'Hash (MB)', type: 'int', min: 1, max: 4096 },
+        { key: 'MultiPV', label: 'Lines', type: 'int', min: 1, max: 32 },
+        { key: 'Skill Level', label: 'Skill level', type: 'int', min: 0, max: 20 },
+        { key: 'UCI_LimitStrength', label: 'Cap Elo', type: 'bool' },
+        { key: 'UCI_Elo', label: 'Elo cap', type: 'int', min: 600, max: 3500, step: 25 },
+        { key: 'Move Overhead', label: 'Move overhead (ms)', type: 'int', min: 0, max: 5000 },
+        { key: 'Ponder', label: 'Ponder', type: 'bool' },
+        { key: 'UCI_ShowWDL', label: 'Show WDL', type: 'bool' }
+      ]
+    },
+
+    // ------------------------------------------------------------------
+    // EVI M1 LITE - distilled, quantized sibling of Evi M1. smaller net,
+    // single-threaded wasm worker, tuned for low latency in-page. same
+    // UCI contract, no bridge needed.
+    // ------------------------------------------------------------------
+    evim1lite: {
+      id: 'evim1lite',
+      name: 'Evi M1 Lite',
+      role: 'power',
+      blurb: 'Evi M1 Lite. Small quantized wasm net, fast in-page search, no bridge needed.',
+      accent: '#38bdf8',
+      transport: 'worker',
+      engine: 'evi',
+      protocol: 'uci',
+      requiresBridge: false,
+      files: {
+        js: 'engines/evim1lite/evi.js',
+        wasm: 'engines/evim1lite/evi.wasm',
+        weights: 'engines/evim1lite/evi-lite.nnue'
+      },
+      bridge: {
+        bin: 'evi',
+        args: []
+      },
+      elo: { min: 600, max: 3500, default: 3500, step: 25 },
+      maxMultiPV: 32,
+      supportsNodeLimit: true,
+      defaultOptions: {
+        Threads: 1,
+        Hash: 16,
+        MultiPV: 3,
+        'Skill Level': 20,
+        UCI_LimitStrength: false,
+        UCI_Elo: 3500,
+        'Move Overhead': 10,
+        Ponder: false,
+        UCI_ShowWDL: false
+      },
+      options: [
+        { key: 'Threads', label: 'Threads', type: 'int', min: 1, max: 1 },
+        { key: 'Hash', label: 'Hash (MB)', type: 'int', min: 1, max: 256 },
+        { key: 'MultiPV', label: 'Lines', type: 'int', min: 1, max: 32 },
+        { key: 'Skill Level', label: 'Skill level', type: 'int', min: 0, max: 20 },
+        { key: 'UCI_LimitStrength', label: 'Cap Elo', type: 'bool' },
+        { key: 'UCI_Elo', label: 'Elo cap', type: 'int', min: 600, max: 3500, step: 25 },
+        { key: 'Move Overhead', label: 'Move overhead (ms)', type: 'int', min: 0, max: 5000 },
+        { key: 'Ponder', label: 'Ponder', type: 'bool' },
+        { key: 'UCI_ShowWDL', label: 'Show WDL', type: 'bool' }
+      ]
+    },
+
+    // ------------------------------------------------------------------
     // MAIA 3 - the human-move network.
     // trained on millions of real lichess games to predict the move a player
     // of a given rating actually plays, blunders included. one forward pass,
@@ -479,14 +579,15 @@
     }
   };
 
-  // display order: stealth first, power next, custom, bundled last.
-  const ORDER = ['linerR2', 'maia3', 'stockfish18', 'komododragon', 'lc0', 'berserk',
+  // display order: Evi first, then stealth, power, custom, bundled last.
+  const ORDER = ['evim1', 'evim1lite', 'linerR2', 'maia3', 'stockfish18', 'komododragon', 'lc0', 'berserk',
     'ethereal', 'koivisto', 'rubichess', 'clover', 'rodent4', 'stockfish19lite'];
 
-  // boot target. Liner R2 runs on the bundled wasm, so it always exists:
-  // nothing breaks on a fresh install. the popup writes the user's pick
-  // into storage.
-  const DEFAULT_ENGINE = 'linerR2';
+  // boot target. Evi M1 is the flagship default; when its bridge/binary is
+  // unavailable the manager falls back to the bundled Stockfish 19 Lite wasm,
+  // so a fresh install still always has a working engine. the popup writes
+  // the user's pick into storage.
+  const DEFAULT_ENGINE = 'evim1';
 
   const STORAGE_KEY = 'engineId';
   const OPTIONS_KEY = 'engineOptions'; // { [engineId]: { [uciOption]: value } }

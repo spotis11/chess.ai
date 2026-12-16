@@ -39,6 +39,8 @@ const ROOT = path.resolve(__dirname, '..');
 
 // engine id -> candidate executable paths (relative to the extension root)
 const LOCAL_BINS = {
+  evim1: ['evi/build/evi.exe', 'engines/evim1/evi.exe', 'engines/evim1/evi'],
+  evim1lite: ['evi/build/evi.exe', 'engines/evim1lite/evi.exe', 'engines/evim1lite/evi'],
   maia3: ['engines/maia3/lc0.exe', 'engines/maia3/lc0'],
   stockfish18: ['engines/stockfish18/stockfish.exe', 'engines/stockfish18/stockfish'],
   komododragon: ['engines/komododragon/komodo.exe', 'engines/komododragon/komodo.exe', 'engines/komododragon/komodo'],

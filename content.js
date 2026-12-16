@@ -92,8 +92,8 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     autoplayDepth: 8,        // fast depth for instant autoplay moves
     engine: null,
     engineReady: false,
-    engineId: 'linerR2',   // registry id currently selected (Liner R2, bundled core)
-    engineName: 'Stockfish 19 Lite',
+    engineId: 'evim1',   // registry id currently selected (Evi M1 flagship; falls back to bundled wasm)
+    engineName: 'Evi M1',
     engineOptions: {},             // { [engineId]: { [uciOption]: value } }
     tunedWeights: null,            // liner-r2 trained selector weights (engines/liner-r2/tuned-weights.json)
     bridgePort: 8765,              // native bridge (Komodo / Rodent / lc0)
@@ -2570,7 +2570,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     showPrediction: true, arrowsOnlyMyTurn: true,
     autoplay: false, autoplayMinDelay: 0, autoplayMaxDelay: 0,
     autoplaySide: 'auto', autoplayDepth: 8,
-    engineId: 'linerR2', engineOptions: {}, bridgePort: 8765,
+    engineId: 'evim1', engineOptions: {}, bridgePort: 8765,
     // evasion state — human-move cadence and tab-focus gating.
     // nextHumanMoveAt counts down from a random 8-15; when it hits 0 the
     // selector skips the engine-weighted path and plays a plan-like move.
