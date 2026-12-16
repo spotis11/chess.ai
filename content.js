@@ -69,7 +69,7 @@
 //    checked at fire time, and a miss retries twice with backoff. the next
 //    settled pass owns the post-move position, so it cannot double-fire.
 
-const BOARD_ASSIST_VERSION = '4.5.0';
+const BOARD_ASSIST_VERSION = '4.6.1';
 console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'background:linear-gradient(135deg,#0f2027,#203a43,#2c5364);color:#00f5d4;font-weight:bold;padding:3px 8px;border-radius:4px;font-size:13px;');
 
 (() => {
@@ -720,6 +720,28 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     return side === 'bottom' ? (flipped ? 'b' : 'w') : (flipped ? 'w' : 'b');
   }
 
+  // seconds left on OUR clock, or null when there is no readable clock.
+  function bottomClockSeconds() {
+    try {
+      const el = document.querySelector('.clock-bottom')
+              || document.querySelector('.player-bottom clock')
+              || document.querySelector('clock-component.clock-bottom');
+      if (!el) return null;
+      const m = (el.textContent || '').match(/(\d+):(\d{2})(?:\.(\d))?/);
+      if (!m) return null;
+      return Number(m[1]) * 60 + Number(m[2]) + (m[3] ? Number(m[3]) / 10 : 0);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // bullet / low-time: cap the search so a result arrives before the board
+  // moves again instead of being discarded as stale 1.2s later.
+  function fastTimeControl() {
+    const s = bottomClockSeconds();
+    return s !== null && s <= 60;
+  }
+
   function moveListPlies() {
     const sels = [
       'wc-vertical-move-list .node',
@@ -852,6 +874,9 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
 
     const reg = window.ChessAIEngines;
     const wanted = reg && reg.ENGINES[STATE.engineId] ? STATE.engineId : (reg ? reg.DEFAULT_ENGINE : 'stockfish19lite');
+    if (reg && STATE.engineId !== wanted) {
+      log('engine: saved pick ' + STATE.engineId + ' is not in this build - using ' + wanted);
+    }
     const saved = (STATE.engineOptions && STATE.engineOptions[wanted]) || null;
 
     try {
@@ -860,6 +885,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       STATE.engineId = adapter.engineId;
       STATE.engineName = adapter.engineName || adapter.engineId;
       if (adapter.fellBackFrom) {
+        STATE.engineName = STATE.engineName + ' (fallback from ' + adapter.fellBackFrom + ')';
         log('engine: ' + adapter.fellBackFrom + ' not available (' + (adapter.fellBackReason || 'missing build') + ') - using bundled ' + STATE.engineName);
       }
       log('engine: selected ' + STATE.engineName + ' [' + adapter.transport + ']');
@@ -1048,7 +1074,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     const panel = document.createElement('div');
     panel.id = 'unc-board-panel';
     panel.innerHTML = `
-      <div class="ub-title">CHESS AI <span class="ub-ver">v4.5.0</span></div>
+      <div class="ub-title">CHESS AI <span class="ub-ver">v4.6.1</span></div>
       <div class="ub-body">
         <div class="ub-row"><span>Engine</span><b class="ub-engine">--</b></div>
         <div class="ub-row"><span>Eval</span><b class="ub-eval">--</b></div>
@@ -2031,7 +2057,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     setStatus('move in ' + Math.round(delay) + 'ms', '#ffd166');
     log('autoplay scheduled in', Math.round(delay), 'ms:', fromAlg, '->', toAlg, '(selector-chosen)');
 
-    STATE.pendingAutoMove = setTimeout(() => {
+    const fireScheduledAuto = () => {
       STATE.pendingAutoMove = null;
       if (!STATE.autoplay) {
         log('autoplay: aborted, toggle turned off during wait');
@@ -2044,12 +2070,21 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       const boardEl2 = getBoardEl();
       if (!boardEl2) return;
       // board-disabled = chess.com locked input (opponent thinking / game over
-      // / bot turn). injecting against a locked board only burns the retry
-      // ladder; bail and let the next mutation re-arm us.
+      // / bot turn). retry briefly instead of dropping the move: bullet games
+      // lock the board for a beat after every move and an aborted autoplay
+      // move is a lost tempo.
       if (boardEl2.classList.contains('board-disabled')) {
+        const tries = (STATE._autoDisabledTries = (STATE._autoDisabledTries || 0) + 1);
+        if (tries <= 8) {
+          log('autoplay: board disabled (input locked), retry', tries);
+          STATE.pendingAutoMove = setTimeout(fireScheduledAuto, 250);
+          return;
+        }
+        STATE._autoDisabledTries = 0;
         log('autoplay: board disabled (input locked), aborting');
         return;
       }
+      STATE._autoDisabledTries = 0;
       const currentPieces = readPieces(boardEl2);
       if (currentPieces.length < 4 || currentPieces.length > 32) {
         log('autoplay: aborted, board mid-render');
@@ -2119,7 +2154,8 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
         STATE.autoDoneSig = null;
         log('autoplay: execution error', err && err.message || err);
       });
-    }, delay);
+    };
+    STATE.pendingAutoMove = setTimeout(fireScheduledAuto, delay);
   }
 
   let debounce = null;
@@ -2308,7 +2344,15 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
         }
       };
       const linerMs = linerMovetimeMs();
-      const result = await thinkWithDepth(fen, thinkDepth, onLiveUpdate, linerMs !== null ? linerMs : (useFastPath ? 0 : 4000));
+      // low on time: shallow + short beats deep + stale. a bullet move that
+      // arrives after the position changed is discarded and costs the turn.
+      const _fastClock = !analysisMode && fastTimeControl();
+      const _movetime = _fastClock
+        ? 350
+        : (linerMs !== null ? linerMs : (useFastPath ? 800 : 4000));
+      const _depth = _fastClock ? Math.min(thinkDepth, 14) : thinkDepth;
+      if (_fastClock) log('fast time control: depth', _depth, 'movetime', _movetime);
+      const result = await thinkWithDepth(fen, _depth, onLiveUpdate, _movetime);
       // restore multiPV
       STATE.engine.postMessage('setoption name MultiPV value ' + STATE.multiPV);
       if (!result || !result.best || result.best === '(none)') {
