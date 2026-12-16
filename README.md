@@ -1,6 +1,6 @@
 # chess.ai — Chess.com Helper
 
-> Free, open-source Chrome extension that brings a **12-engine chess roster** — Liner R2 (default), Maia 3, Stockfish 18/19, Komodo Dragon, Leela Chess Zero, Berserk, Ethereal, Koivisto, RubiChess, Clover and Rodent IV — directly into [chess.com](https://chess.com). Best-move arrows, live evaluation, opponent prediction, and human-shaped strength control — all running locally in your browser.
+> Free, open-source Chrome extension that brings a **14-engine chess roster** — Evi M1 (default), Evi M1 Lite, Liner R2, Maia 3, Stockfish 18/19, Komodo Dragon, Leela Chess Zero, Berserk, Ethereal, Koivisto, RubiChess, Clover and Rodent IV — directly into [chess.com](https://chess.com). Best-move arrows, live evaluation, opponent prediction, and human-shaped strength control — all running locally in your browser.
 
 <p align="center">
   <img src=".github/banner.png" alt="chess.ai banner" width="100%" />
@@ -13,7 +13,7 @@
 [![License: MIT](https://img.shields.io/badge/wrapper-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 [![Stockfish: GPL-3.0](https://img.shields.io/badge/stockfish-GPL--3.0-green.svg)](https://www.gnu.org/licenses/gpl-3.0.html)
 [![Manifest V3](https://img.shields.io/badge/manifest-v3-purple.svg)](https://developer.chrome.com/docs/extensions/mv3/intro/)
-[![Version](https://img.shields.io/badge/version-4.5.0-fuchsia.svg)](#releases)
+[![Version](https://img.shields.io/badge/version-4.6.0-fuchsia.svg)](#releases)
 
 ---
 
@@ -23,7 +23,7 @@ chess.ai is a content script + engine transport layer that injects real UCI ches
 
 | Feature | Description |
 |---|---|
-| **12-engine roster** | Bundled Stockfish 19 Lite works out of the box; lc0, Komodo Dragon, Berserk, Ethereal, Koivisto, RubiChess, Clover and Rodent IV attach via the local UCI bridge. Liner R2 is the default at a 2.5s think budget. |
+| **14-engine roster** | Bundled Stockfish 19 Lite works out of the box; lc0, Komodo Dragon, Berserk, Ethereal, Koivisto, RubiChess, Clover and Rodent IV attach via the local UCI bridge. Evi M1 is the default (native via bridge, falls back to bundled wasm); Evi M1 Lite runs in-page as a wasm worker. |
 | **Real engines, no wrappers** | Actual WASM engines and native UCI binaries — no fake "AI" layers. |
 | **Best-move arrows** | Green = best move, blue = alternatives. Arrow brightness is weighted by relative move quality. |
 | **Live evaluation** | Floating HUD with centipawn eval, depth, best line, and source (engine or opening book). |

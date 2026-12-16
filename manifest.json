@@ -1,9 +1,14 @@
 {
   "manifest_version": 3,
   "name": "Chess AI Helper",
-  "version": "4.5.0",
+  "version": "4.6.0",
   "description": "twelve-engine chess helper: Liner R2 (default, 2.5s think budget), Maia 3, Stockfish 18, Komodo Dragon, Leela Chess Zero, Berserk, Ethereal, Koivisto, RubiChess, Clover, Rodent IV and bundled Stockfish 19 Lite.",
-  "permissions": ["storage", "activeTab", "scripting", "downloads"],
+  "permissions": [
+    "storage",
+    "activeTab",
+    "scripting",
+    "downloads"
+  ],
   "host_permissions": [
     "https://www.chess.com/*",
     "https://chess.com/*",
@@ -23,15 +28,32 @@
   },
   "web_accessible_resources": [
     {
-      "resources": ["stockfish.js", "stockfish.wasm", "engine.js", "engines/*"],
-      "matches": ["https://www.chess.com/*", "https://chess.com/*"]
+      "resources": [
+        "stockfish.js",
+        "stockfish.wasm",
+        "engine.js",
+        "engines/*"
+      ],
+      "matches": [
+        "https://www.chess.com/*",
+        "https://chess.com/*"
+      ]
     }
   ],
   "content_scripts": [
     {
-      "matches": ["https://www.chess.com/*", "https://chess.com/*"],
-      "js": ["engines/registry.js", "engines/engine-manager.js", "content.js"],
-      "css": ["styles.css"],
+      "matches": [
+        "https://www.chess.com/*",
+        "https://chess.com/*"
+      ],
+      "js": [
+        "engines/registry.js",
+        "engines/engine-manager.js",
+        "content.js"
+      ],
+      "css": [
+        "styles.css"
+      ],
       "run_at": "document_idle"
     },
     {
@@ -47,7 +69,9 @@
         "https://whereby.com/*",
         "https://*.whereby.com/*"
       ],
-      "js": ["share-watch.js"],
+      "js": [
+        "share-watch.js"
+      ],
       "run_at": "document_start",
       "world": "MAIN"
     },
@@ -64,7 +88,9 @@
         "https://whereby.com/*",
         "https://*.whereby.com/*"
       ],
-      "js": ["share-state.js"],
+      "js": [
+        "share-state.js"
+      ],
       "run_at": "document_start"
     }
   ]
