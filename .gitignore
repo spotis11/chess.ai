@@ -37,3 +37,7 @@ tools/
 evi/data/
 evi/build/
 *.evi
+
+# Evi local working artifacts
+__pycache__/
+evi/evi.nnue

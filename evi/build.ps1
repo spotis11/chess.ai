@@ -41,7 +41,7 @@ if ($Wasm) {
     "-Wl,--no-entry",
     "-Wl,--export=evi_init", "-Wl,--export=evi_uci_command", "-Wl,--export=evi_alloc",
     "-Wl,--export=evi_set_stop", "-Wl,--export=evi_next_line", "-Wl,--export-memory",
-    "-Wl,--initial-memory=33554432", "-Wl,-z,stack-size=1048576",
+    "-Wl,--initial-memory=67108864", "-Wl,-z,stack-size=1048576",
     "-o", $out
   ) + $common + @((Join-Path $src "platform_wasm.c"))
   & $zig @argsList
@@ -64,3 +64,4 @@ if ($Wasm) {
   if ($LASTEXITCODE -ne 0) { throw "native build failed" }
   Write-Host "built $out"
 }
+

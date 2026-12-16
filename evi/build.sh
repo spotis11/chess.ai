@@ -13,7 +13,7 @@ if [ "${1:-}" = "wasm" ]; then
     -Wl,--no-entry \
     -Wl,--export=evi_init -Wl,--export=evi_uci_command -Wl,--export=evi_alloc \
     -Wl,--export=evi_set_stop -Wl,--export=evi_next_line -Wl,--export-memory \
-    -Wl,--initial-memory=33554432 -Wl,-z,stack-size=1048576 \
+    -Wl,--initial-memory=67108864 -Wl,-z,stack-size=1048576 \
     -o "$OUT/evi.wasm" "${COMMON[@]}" "$SRC/platform_wasm.c"
   echo "built $OUT/evi.wasm"
 else
@@ -22,3 +22,4 @@ else
     -o "$OUT/evi" "${COMMON[@]}" "$SRC/platform_native.c" "$SRC/main.c" -lkernel32
   echo "built $OUT/evi"
 fi
+

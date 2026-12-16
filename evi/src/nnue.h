@@ -4,7 +4,7 @@
 #include "board.h"
 
 #define NNUE_MAX_H 256
-#define NNUE_MAX_BUCKETS 16
+#define NNUE_MAX_BUCKETS 64  /* header-declared; 16 is what the shipped nets use */
 #define NNUE_FEATURES 768
 
 typedef struct {

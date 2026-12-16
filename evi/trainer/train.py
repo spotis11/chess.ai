@@ -14,7 +14,7 @@ from features import encode_pair
 from gen_data import read_shard
 from model import EviNet
 
-CACHE_VERSION = 2  # v2: fixed king lookup (python-chess colors are booleans)
+CACHE_VERSION = 4  # v4: back to 16 king buckets after the 64-bucket A/B was flat
 
 
 def load_records(shard_dir, limit=0):
@@ -174,7 +174,7 @@ def main():
     net.eval()
     qc = quant_check(net, us, them)
     size = export_evi(net, args.out)
-    print(f"[export] {args.out} {size / 1e6:.2f} MB h={args.h} buckets=16")
+    print(f"[export] {args.out} {size / 1e6:.2f} MB h={args.h} buckets={w.shape[0] // 768}")
     print(f"[quant] {qc}")
 
 
