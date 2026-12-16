@@ -31,3 +31,9 @@ server.log
 
 # Browser profile artifacts
 .agent-browser/
+
+# Evi engine local toolchain + training data (weights/wasm under engines/ are shipped)
+tools/
+evi/data/
+evi/build/
+*.evi
