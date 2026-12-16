@@ -13,7 +13,7 @@
 [![License: MIT](https://img.shields.io/badge/wrapper-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 [![Stockfish: GPL-3.0](https://img.shields.io/badge/stockfish-GPL--3.0-green.svg)](https://www.gnu.org/licenses/gpl-3.0.html)
 [![Manifest V3](https://img.shields.io/badge/manifest-v3-purple.svg)](https://developer.chrome.com/docs/extensions/mv3/intro/)
-[![Version](https://img.shields.io/badge/version-4.4.3-fuchsia.svg)](#releases)
+[![Version](https://img.shields.io/badge/version-4.5.0-fuchsia.svg)](#releases)
 
 ---
 
@@ -37,7 +37,7 @@ chess.ai is a content script + Web Worker that injects Stockfish 19 analysis int
 
 > Works in any Chromium browser: Chrome, Edge, Brave, Arc.
 
-1. **Download** the latest `chess-ai-helper-v4.4.3.zip` from [Releases](../../releases/latest), or `git clone` this repo.
+1. **Download** the latest `chess-ai-helper-v4.5.0.zip` from [Releases](../../releases/latest), or `git clone` this repo.
 2. **Unzip** to a stable folder (you can't delete it later — Chrome loads from this path on every launch).
 3. Open `chrome://extensions` in your address bar.
 4. Flip **Developer mode** on (top-right toggle).
@@ -75,7 +75,7 @@ chess.com  →  content.js  →  engine.js  →  Stockfish 19  →  HUD + arrows
 
 ```
 chess-ai-helper/
-├── manifest.json              # Manifest V3 (4.4.3) — loads registry + manager before content.js
+├── manifest.json              # Manifest V3 (4.5.0) — loads registry + manager before content.js
 ├── background.js              # Service worker (lifecycle, message routing, UCI bridge relay)
 ├── content.js                 # chess.com DOM probe, FEN builder, arrow renderer, EngineManager boot
 ├── engine.js                  # Legacy Web Worker bootstrap (bundled Stockfish loader)
@@ -132,6 +132,7 @@ PRs welcome. The codebase is one file per layer — easy to navigate.
 
 | Version | Notes |
 |---|---|
+| 4.5.0 | **Engine roster doubled to 12**: added Leela Chess Zero, Berserk, Ethereal, Koivisto, RubiChess and Clover (all native, via the bridge; Maia 3, Stockfish 18, Komodo Dragon and Rodent IV already registered). New `scripts/registry-smoke.js` loads the registry like the popup and fails on a missing field, broken clamp or empty UCI option list. |
 | 4.4.3 | Stealth covers Slack huddles and discordapp.com too; share-state.js polls the meeting page's `<video>` elements for a live display-capture track, so a share started before the content script loaded is still caught. |
 | 4.4.2 | Stealth now detects shares started in the meeting tab (Meet/Zoom web/Teams web/Discord web/Webex) via a MAIN-world `getDisplayMedia` hook, so sharing the chess window no longer leaks arrows. Companion HUD window removed. |
 | 4.4.1 | Private HUD window — while stealth hides the page overlay, the eval/best/predict/depth fields mirror into a separate window that tab/window shares don't capture. `stealthHud` toggle in the popup. |
