@@ -69,7 +69,7 @@
 //    checked at fire time, and a miss retries twice with backoff. the next
 //    settled pass owns the post-move position, so it cannot double-fire.
 
-const BOARD_ASSIST_VERSION = '4.6.7';
+const BOARD_ASSIST_VERSION = '4.6.8';
 console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'background:linear-gradient(135deg,#0f2027,#203a43,#2c5364);color:#00f5d4;font-weight:bold;padding:3px 8px;border-radius:4px;font-size:13px;');
 
 (() => {
@@ -390,17 +390,23 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
         parsed.push({ file, rank, piece: pieces.find(p => p.file === file && p.rank === rank) || null });
       }
     }
-    const [from, to] = parsed;
-    if (!from || !to || !to.piece || from.piece) return null;
-    if (from.file !== to.file || Math.abs(to.rank - from.rank) !== 2) return null;
-    const isPawn = to.piece.char.toLowerCase() === 'p';
-    if (!isPawn) return null;
-    // the double-push must have been by the side NOT to move
-    const moverIsWhite = to.piece.char === to.piece.char.toUpperCase();
-    if (moverIsWhite && turn !== 'b') return null;
-    if (!moverIsWhite && turn !== 'w') return null;
-    const epRank = (from.rank + to.rank) / 2; // 0-based behind the pawn
-    return FILES[from.file] + (epRank + 1);
+    // castling paints 3+ squares and some builds append stale highlights, so
+    // find the empty-from / pawn-to pair anywhere in the set instead of assuming
+    // the first two squares are the last move.
+    const empties = parsed.filter(p => p && !p.piece);
+    const pawns = parsed.filter(p => p && p.piece && p.piece.char.toLowerCase() === 'p');
+    for (const from of empties) {
+      for (const to of pawns) {
+        if (from.file !== to.file || Math.abs(to.rank - from.rank) !== 2) continue;
+        // the double-push must have been by the side NOT to move
+        const moverIsWhite = to.piece.char === to.piece.char.toUpperCase();
+        if (moverIsWhite && turn !== 'b') continue;
+        if (!moverIsWhite && turn !== 'w') continue;
+        const epRank = (from.rank + to.rank) / 2; // 0-based behind the pawn
+        return FILES[from.file] + (epRank + 1);
+      }
+    }
+    return null;
   }
 
   function detectTurn(flipped, pieces, boardEl) {
@@ -547,6 +553,8 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     STATE.justPlayed = null;
     STATE.autoDoneSig = null;
     STATE.autoDoneAt = 0;
+    STATE._bulletInstantSig = null;
+    STATE._bulletBest = null;
     STATE.autoRetry = 0;
     STATE.lastPrediction = null;
     STATE.lastArrow = null;
@@ -724,7 +732,10 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
   }
 
   function syncBoardState(pieces, turn) {
-    const sig = piecesSignature(pieces);
+    // compare by VALUE, not array identity: piecesSignature() allocates a new
+    // array every call. the old reference check was always true, so every pass
+    // bumped totalPlies and the start-position branch reset the whole game.
+    const sig = sigKey(piecesSignature(pieces));
     if (sig !== STATE.boardSignature) totalPlies++; // count each new settled ply once
     STATE.boardSignature = sig;
     STATE.knownTurn = turn;
@@ -737,9 +748,10 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
   // promotion). more than that is a new game / board reload, so the DOM
   // heuristic takes over there.
   function inferTurn(pieces, heuristic) {
-    const sig = piecesSignature(pieces);
+    const sigCells = piecesSignature(pieces);
+    const sig = sigKey(sigCells);
     const prev = STATE.boardSignature;
-    const diff = prev ? signatureDiff(prev, sig) : -1;
+    const diff = prev ? signatureDiff(prev.split(','), sigCells) : -1;
     // a fresh game always wins over the delta. the start array can be reached
     // by "unmoving" one ply (2-4 cells), which the delta branch below would
     // otherwise read as a legal move - exactly what happened when a bot game
@@ -1074,8 +1086,11 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
         if (!resp || !resp.ok) return;
         let side = null;
         const pa = resp.playingAs;
-        if (pa === 'b' || pa === 2 || String(pa || '').toLowerCase() === 'black') side = 'b';
-        else if (pa === 'w' || pa === 1 || String(pa || '').toLowerCase() === 'white') side = 'w';
+        const paText = String(pa === null || pa === undefined ? '' : pa).toLowerCase();
+        if (pa === 'b' || pa === 2 || paText === 'b' || paText === 'black'
+            || paText === '2' || pa === true) side = 'b';
+        else if (pa === 'w' || pa === 1 || paText === 'w' || paText === 'white'
+                 || paText === '1' || pa === false) side = 'w';
         let fromNames = null;
         const me = cleanName(resp.user || resp.navUser);
         if (me && resp.players && resp.players.length >= 2) {
@@ -1093,6 +1108,14 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
           log('autoplay: page says we play', found, '(playingAs=' + pa + ', user=' + me + ')');
           STATE.lockedAutoSide = found;
           STATE._sideProbe = { key: '', at: 0, side: null };
+          // never let a move scheduled for the old side fire after the probe
+          // tells us we actually play the other colour.
+          if (STATE.pendingAutoMove) {
+            clearTimeout(STATE.pendingAutoMove);
+            STATE.pendingAutoMove = null;
+          }
+          STATE._bulletInstantSig = null;
+    STATE._bulletBest = null;
           STATE.lastFen = null;
           schedule();
         }
@@ -1315,7 +1338,16 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       const fenForThisSearch = activeSearchFen;
       if (bestMoveResolve && mySearchId === currentSearchId) {
         log('bestmove accepted for search', mySearchId, 'fen', fenForThisSearch, 'move', move);
-        bestMoveResolve({ best: move, pvs: pvAccum.slice(), searchFen: fenForThisSearch });
+        // Evi answers forced one-move positions with a bare bestmove and no
+        // `info ... pv` line. synthesise a PV so arrows and autoplay still work
+        // instead of silently dropping the only legal move.
+        const pvs = pvAccum.slice();
+        if (!pvs.length && move && move !== '0000') {
+          pvs.push({ moves: [move], cp: lastInfo && lastInfo.cp !== undefined ? lastInfo.cp : null,
+                     mate: lastInfo && lastInfo.mate !== undefined ? lastInfo.mate : null,
+                     depth: lastInfo && lastInfo.depth || 0 });
+        }
+        bestMoveResolve({ best: move, pvs, searchFen: fenForThisSearch });
         bestMoveResolve = null;
       } else {
         log('STALE bestmove discarded: move', move, 'searchId', mySearchId, 'current', currentSearchId);
@@ -1374,7 +1406,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     const panel = document.createElement('div');
     panel.id = 'unc-board-panel';
     panel.innerHTML = `
-      <div class="ub-title">CHESS AI <span class="ub-ver">v4.6.7</span></div>
+      <div class="ub-title">CHESS AI <span class="ub-ver">v4.6.8</span></div>
       <div class="ub-body">
         <div class="ub-row"><span>Engine</span><b class="ub-engine">--</b></div>
         <div class="ub-row"><span>Eval</span><b class="ub-eval">--</b></div>
@@ -1545,11 +1577,13 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       if (fc.file < 0 || tc.file < 0) return;
       // opacity by relative quality (jameslinimk scheme)
       const diff = best - toCp(pv);
+      // centipawns: old thresholds (0.5/1/3/5) were thousandths of a pawn,
+      // so every real alternative collapsed to the same 0.30 opacity.
       let op;
-      if (diff > 5) op = 0.30;
-      else if (diff > 3) op = 0.40;
-      else if (diff > 1) op = 0.55;
-      else if (diff > 0.5) op = 0.70;
+      if (diff > 250) op = 0.30;
+      else if (diff > 120) op = 0.40;
+      else if (diff > 50) op = 0.55;
+      else if (diff > 15) op = 0.70;
       else op = 0.85;
       const color = i === 0 ? 'rgba(20,200,60,1)' : 'rgba(80,160,255,1)';
       drawArrow(boardEl, fc, tc, flipped, op * mul, color);
@@ -2533,7 +2567,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       // a pending move scheduled for a position that is already gone must die
       // before anything else. its own signature check would also catch it, but
       // stop it here so it cannot fire inside the settle window.
-      if (firstSig !== sigKey(STATE.boardSignature) && STATE.pendingAutoMove) {
+      if (firstSig !== STATE.boardSignature && STATE.pendingAutoMove) {
         clearTimeout(STATE.pendingAutoMove);
         STATE.pendingAutoMove = null;
         log('autoplay: cancelled stale timer (board moved)');
@@ -2591,6 +2625,10 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       const corrected = turn === 'w' ? 'b' : 'w';
       log('turn corrected by check: ', turn, '->', corrected);
       turn = corrected;
+      // keep the arbiter in sync too. otherwise the next resolveTurn() diffs
+      // against the OLD side and flips straight back on an early return.
+      STATE.knownTurn = corrected;
+      STATE.lastKnownTurn = corrected;
       STATE.turnConfidence = 'check';
       fen = boardToFEN(pieces, turn, detectEpSquare(pieces, turn, boardEl));
     }
@@ -2713,29 +2751,51 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       // LIVE UPDATE callback: render arrows as info arrives, not just at bestmove.
       // this gives sub-100ms arrow appearance instead of waiting for depth 14.
       const onLiveUpdate = (info) => {
+        // the callback is invoked on EVERY live info line: the board can move
+        // between lines, so never draw or fire from the captured snapshots.
+        const liveBoard = getBoardEl();
+        if (!liveBoard) return;
+        const livePieces = readPieces(liveBoard);
+        const startSig = sigKey(piecesSignature(pieces));
+        if (sigKey(piecesSignature(livePieces)) !== startSig) {
+          log('live update: board changed mid-search, ignoring info line');
+          return;
+        }
+        const liveFlipped = isFlipped(liveBoard);
         // only show live arrows if shouldShowArrows is true (our turn)
-        const liveAutoSide = determineAutoSide(flipped);
+        const liveAutoSide = determineAutoSide(liveFlipped);
         const liveIsOurTurn = analysisMode || (turn === liveAutoSide);
         const liveShouldShow = STATE.showArrow && (!STATE.arrowsOnlyMyTurn || liveIsOurTurn);
         // keep the Predict row live too - it is text, never an arrow
         if (info.pvs && info.pvs.length) updatePredictionField(info.pvs, liveIsOurTurn, turn);
         if (liveShouldShow && info.pvs && info.pvs.length && info.pvs[0].moves && info.pvs[0].moves[0]) {
           // verify the live move is for the correct side before drawing
-          if (verifyMoveForSide(info.pvs[0].moves[0], pieces, turn)) {
-            renderArrows(boardEl, info.pvs, flipped);
+          if (verifyMoveForSide(info.pvs[0].moves[0], livePieces, turn)) {
+            renderArrows(liveBoard, info.pvs, liveFlipped);
             setField('best', info.pvs[0].moves[0].slice(0,2) + '-' + info.pvs[0].moves[0].slice(2,4));
             setField('src', engineTag() + ' (live d' + (info.depth || '?') + ')');
           }
         }
         // 1-minute bullet: an instant opponent means waiting for bestmove loses
         // the game. fire from the first usable PV (depth 4 sees simple tactics)
-        // instead; the fire-time position/side checks still guard injection.
+        // instead. one attempt per position: later info lines must not clear
+        // and re-arm the 0ms timer, and the fire-time checks still guard it.
         if (_fastClock && !analysisMode && liveIsOurTurn && !STATE.autoInFlight
-            && !STATE.pendingAutoMove && (info.depth || 0) >= 4 && info.pvs && info.pvs.length) {
+            && !STATE.pendingAutoMove && (info.depth || 0) >= 5 && info.pvs && info.pvs.length) {
+          const fireSig = startSig + ':' + turn;
+          if (STATE._bulletInstantSig === fireSig) return;
           const pv0 = info.pvs[0] && info.pvs[0].moves && info.pvs[0].moves[0];
-          if (pv0 && verifyMoveForSide(pv0, pieces, turn)) {
-            log('bullet: instant autoplay from live depth', info.depth, 'move', pv0);
-            maybeAutoplay(info.pvs, boardEl, flipped, turn, fen);
+          if (!pv0 || !verifyMoveForSide(pv0, livePieces, turn)) return;
+          // best move must hold across two consecutive deeper info lines;
+          // a depth-4 blunder that flips at depth 5 must not be fired.
+          const prev = STATE._bulletBest;
+          if (prev && prev.sig === fireSig && prev.move === pv0 && (info.depth || 0) > prev.depth) {
+            STATE._bulletInstantSig = fireSig;
+            STATE._bulletBest = null;
+            log('bullet: instant autoplay from stable live depth', info.depth, 'move', pv0);
+            maybeAutoplay(info.pvs, liveBoard, liveFlipped, turn, fen);
+          } else {
+            STATE._bulletBest = { sig: fireSig, move: pv0, depth: info.depth || 0 };
           }
         }
       };

@@ -591,14 +591,20 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           const sel = [
             '.user-username-component', 'cc-user-username-component',
             '[data-test-element="user-tagline-username"]', '[data-testid*="user-tagline-username"]',
-            '.player-tagline-username', '.player-component .username', '[class*="playerName"]'
+            '.player-tagline-username', '.player-component .username', '[class*="playerName"]',
+            '.player-bottom .player-username', '.player-top .player-username',
+            '.player-bottom .user-username', '.player-top .user-username',
+            '.clock-bottom .username', '.clock-top .username',
+            '.board-player-default--bottom .username', '.board-player-default--top .username'
           ].join(', ');
           const boardEl = document.querySelector('wc-chess-board') || document.querySelector('chess-board');
           const boardRect = boardEl ? boardEl.getBoundingClientRect() : { left: -1e6, right: 1e6, top: -1e6, bottom: 1e6 };
           out.players = Array.from(document.querySelectorAll(sel)).map(el => {
             const r = el.getBoundingClientRect();
             return { name: (el.textContent || '').trim(), top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height };
-          }).filter(p => p.name && p.width > 0 && p.height > 0 && p.right >= boardRect.left - 80 && p.left <= boardRect.right + 80);
+          }).filter(p => p.name && p.width > 0 && p.height > 0
+            && p.right >= boardRect.left - 80 && p.left <= boardRect.right + 80
+            && p.bottom >= boardRect.top - 220 && p.top <= boardRect.bottom + 220);
         } catch (_) {}
         return out;
       }
