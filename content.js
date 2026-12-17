@@ -69,7 +69,7 @@
 //    checked at fire time, and a miss retries twice with backoff. the next
 //    settled pass owns the post-move position, so it cannot double-fire.
 
-const BOARD_ASSIST_VERSION = '4.6.8';
+const BOARD_ASSIST_VERSION = '4.7.1';
 console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'background:linear-gradient(135deg,#0f2027,#203a43,#2c5364);color:#00f5d4;font-weight:bold;padding:3px 8px;border-radius:4px;font-size:13px;');
 
 (() => {
@@ -751,7 +751,10 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     const sigCells = piecesSignature(pieces);
     const sig = sigKey(sigCells);
     const prev = STATE.boardSignature;
-    const diff = prev ? signatureDiff(prev.split(','), sigCells) : -1;
+    // both sides must use the same empty-cell representation: sigKey writes
+    // empty cells as "", while sigCells holds null. mixing them counted every
+    // empty square as a change and disabled the delta arbiter entirely.
+    const diff = prev ? signatureDiff(prev.split(','), sig.split(',')) : -1;
     // a fresh game always wins over the delta. the start array can be reached
     // by "unmoving" one ply (2-4 cells), which the delta branch below would
     // otherwise read as a legal move - exactly what happened when a bot game
@@ -1257,6 +1260,8 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     STATE._readyCb = null;
     STATE._blobUrls = null;
     bestMoveResolve = null;
+    forcedReplyPending = false;
+    staleBestMoveUntil = 0;
     isThinking = false;
     currentSearchId++;
     activeSearchFen = null;
@@ -1272,10 +1277,17 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
   let activeSearchFen = null; // the FEN the current search is for
   let isThinking = false;     // is the engine currently searching?
   let liveUpdateCallback = null; // called with PV info as it arrives (for instant arrows)
+  let forcedReplyPending = false; // engine just reported a depth-0 forced reply (no PV)
+  let staleBestMoveUntil = 0;     // discard a late bestmove after a drain timeout
 
   function handleEngineLine(line) {
     if (!line) return;
     log('engine:', line);
+    // Track Evi's forced one-move receipt. Only a bare bestmove directly after
+    // `info depth 0` (no pv) may synthesise a PV; a stale bestmove from an old
+    // search must never be labelled as the current search's result.
+    if (line.startsWith('info ')) forcedReplyPending = /^info depth 0\b/.test(line) && !line.includes(' pv ');
+    else if (!line.startsWith('bestmove ')) forcedReplyPending = false;
     if (line === 'wrapper_ready') return;
     if (line.startsWith('uciok')) {
       STATE.engineReady = true;
@@ -1336,13 +1348,25 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
       setStatus('idle', '#6cf36c');
       const mySearchId = currentSearchId;
       const fenForThisSearch = activeSearchFen;
+      const ownedForcedReply = forcedReplyPending;
+      forcedReplyPending = false;
+      if (staleBestMoveUntil && Date.now() < staleBestMoveUntil) {
+        // the previous search did not acknowledge `stop` before the drain cap;
+        // this bestmove belongs to it, not to the search now waiting.
+        log('stale bestmove discarded after drain timeout:', move);
+        staleBestMoveUntil = 0;
+        pvAccum = [];
+        liveUpdateCallback = null;
+        return;
+      }
+      staleBestMoveUntil = 0;
       if (bestMoveResolve && mySearchId === currentSearchId) {
         log('bestmove accepted for search', mySearchId, 'fen', fenForThisSearch, 'move', move);
-        // Evi answers forced one-move positions with a bare bestmove and no
-        // `info ... pv` line. synthesise a PV so arrows and autoplay still work
-        // instead of silently dropping the only legal move.
+        // Evi answers forced one-move positions with `info depth 0` (no pv)
+        // then a bare bestmove. synthesise a PV only with that receipt — a bare
+        // result without it cannot be proven to belong to this search.
         const pvs = pvAccum.slice();
-        if (!pvs.length && move && move !== '0000') {
+        if (!pvs.length && ownedForcedReply && move && move !== '0000') {
           pvs.push({ moves: [move], cp: lastInfo && lastInfo.cp !== undefined ? lastInfo.cp : null,
                      mate: lastInfo && lastInfo.mate !== undefined ? lastInfo.mate : null,
                      depth: lastInfo && lastInfo.depth || 0 });
@@ -1406,7 +1430,7 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
     const panel = document.createElement('div');
     panel.id = 'unc-board-panel';
     panel.innerHTML = `
-      <div class="ub-title">CHESS AI <span class="ub-ver">v4.6.8</span></div>
+      <div class="ub-title">CHESS AI <span class="ub-ver">v4.7.1</span></div>
       <div class="ub-body">
         <div class="ub-row"><span>Engine</span><b class="ub-engine">--</b></div>
         <div class="ub-row"><span>Eval</span><b class="ub-eval">--</b></div>
@@ -2973,7 +2997,10 @@ console.log('%c[Chess AI Helper] v' + BOARD_ASSIST_VERSION + ' LOADED', 'backgro
           if (waited < _drainCap) { setTimeout(poll, _pollMs); return; }
           // engine wedged (rare) — force through. the stale search id ensures
           // any late bestmove from the dead search is discarded.
-          log('stop not acknowledged in ' + _drainCap + 'ms, forcing new search');
+          log('stop not acknowledged in ' + _drainCap + 'ms, forcing new search (dropping its late bestmove)');
+          // the old search may still answer after we start the new one; mark a
+          // bounded window so that answer is discarded, never mislabelled.
+          staleBestMoveUntil = Date.now() + 2000;
           startNewSearch();
         };
         setTimeout(poll, _pollMs);
