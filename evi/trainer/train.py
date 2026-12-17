@@ -174,7 +174,7 @@ def main():
     net.eval()
     qc = quant_check(net, us, them)
     size = export_evi(net, args.out)
-    print(f"[export] {args.out} {size / 1e6:.2f} MB h={args.h} buckets={w.shape[0] // 768}")
+    print(f"[export] {args.out} {size / 1e6:.2f} MB h={args.h}")
     print(f"[quant] {qc}")
 
 
