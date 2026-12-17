@@ -27,6 +27,14 @@
   'use strict';
 
   const FALLBACK = 'stockfish19lite';
+  // per-engine fallback chain: the flagship Evi M1 needs the native bridge,
+  // and when that is not running the in-page Evi M1 Lite wasm is the honest
+  // stand-in - same engine family, same net format. the bundled Stockfish is
+  // the last resort so a fresh install always has something.
+  const FALLBACK_CHAIN = {
+    evim1: ['evim1lite', 'stockfish19lite'],
+    evim1lite: ['stockfish19lite']
+  };
   const DEFAULT_BRIDGE_PORT = 8765;
 
   function registry() {
@@ -80,12 +88,29 @@
       } catch (e) {
         const why = (e && e.message) || String(e);
         this.log('engine: ' + spec.id + ' unavailable (' + why + ')');
-        if (spec.id === FALLBACK) throw e;
-        const fb = reg.get(FALLBACK);
-        this.log('engine: falling back to ' + fb.name);
-        adapter = await this._bootWorker(fb, reg.resolveOptions(FALLBACK, {}));
-        adapter.fellBackFrom = spec.id;
-        adapter.fellBackReason = why;
+        const chain = FALLBACK_CHAIN[spec.id] || [FALLBACK];
+        let lastErr = e;
+        let booted = null;
+        for (const fbId of chain) {
+          if (fbId === spec.id) continue;
+          const fb = reg.get(fbId);
+          this.log('engine: falling back to ' + fb.name);
+          try {
+            if (fb.requiresBridge || fb.transport === 'bridge') {
+              booted = await this._bootBridge(fb, reg.resolveOptions(fbId, {}), port);
+            } else {
+              booted = await this._bootWorker(fb, reg.resolveOptions(fbId, {}));
+            }
+            booted.fellBackFrom = spec.id;
+            booted.fellBackReason = why;
+            break;
+          } catch (e2) {
+            lastErr = e2;
+            this.log('engine: fallback ' + fbId + ' failed (' + ((e2 && e2.message) || e2) + ')');
+          }
+        }
+        if (!booted) throw lastErr;
+        adapter = booted;
       }
 
       this.current = adapter;
