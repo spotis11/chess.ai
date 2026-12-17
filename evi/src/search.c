@@ -491,7 +491,7 @@ void search_go(const Position *root_pos, const GoParams *go) {
     if (alloc > (uint64_t)t) alloc = (uint64_t)t;
   }
   g_search.hard_ms = alloc;
-  g_search.soft_ms = alloc ? alloc * 9 / 10 : 0;
+  g_search.soft_ms = alloc ? alloc * 8 / 10 : 0;
   if (go->infinite) { g_search.hard_ms = 0; g_search.soft_ms = 0; }
 
   Position pos = *root_pos;
@@ -514,6 +514,20 @@ void search_go(const Position *root_pos, const GoParams *go) {
   if (g_root_count == 0) {
     evi_emit("info depth 0 score mate 0");
     evi_emit("bestmove 0000");
+    return;
+  }
+
+  /* only one legal move: don't burn the clock thinking about it */
+  if (g_root_count == 1) {
+    char mb[8];
+    move_to_uci(g_roots[0].move, mb);
+    evi_emit("info depth 0 score cp 0");
+    char line[32];
+    int ln = 0;
+    append(line, sizeof line, &ln, "bestmove ");
+    append(line, sizeof line, &ln, mb);
+    evi_emit(line);
+    g_search.best = g_roots[0].move;
     return;
   }
 
