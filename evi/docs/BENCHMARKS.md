@@ -36,6 +36,7 @@ up directly as wasm nps.
 | Evi M1 vs Stockfish, `Skill Level=0` | 10 | 500 ms | 15.0% (1W 8L 1D) | -301 +/- 1154 |
 | Evi 64 king buckets vs Evi 16 buckets (same data, 25 MB net) | 12 | 100 ms | 50.0% (5W 5L 2D) | 0 +/- 223 |
 | Evi M1 vs Stockfish, `Skill Level=0` - after 100k positions | 12 | 100 ms | 25.0% (3W 9L 0D) | -191 +/- 458 |
+| Evi M1 vs Stockfish, `Skill Level=0` - after 130k positions, 40 games | 40 | 100 ms | 35.0% (13W 25L 2D) | -108 +/- 119 |
 
 Kept 16 king buckets: the 64-bucket net is four times the size and bought
 nothing measurable.
