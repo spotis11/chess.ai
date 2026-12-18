@@ -26,6 +26,8 @@ SearchInfo g_search;
 
 static Move g_killers[2][MAX_PLY];
 static int g_history[2][64][64];
+static Move g_counter[2][64][64];  /* [side][prev from][prev to] -> best reply */
+static Move g_move_stack[MAX_PLY + 8];
 static Move g_pv_table[MAX_PLY][MAX_PLY];
 static int g_pv_len[MAX_PLY];
 
@@ -77,6 +79,7 @@ void search_clear(void) {
   if (g_tt) evi_memset(g_tt, 0, (size_t)g_tt_count * sizeof(TTEntry));
   evi_memset(g_killers, 0, sizeof g_killers);
   evi_memset(g_history, 0, sizeof g_history);
+  evi_memset(g_counter, 0, sizeof g_counter);
   g_age++;
 }
 
@@ -271,6 +274,7 @@ static int search(Position *p, int depth, int alpha, int beta, int ply, int can_
     if (!captured && !IS_PROMO(m)) {
       if (m == g_killers[0][ply]) sc += 90000;
       else if (m == g_killers[1][ply]) sc += 80000;
+      else if (ply > 0 && m == g_counter[p->side][FROM(g_move_stack[ply - 1])][TO(g_move_stack[ply - 1])]) sc += 70000;
       else sc += g_history[p->side][FROM(m)][TO(m)];
     }
     scores[i] = sc;
@@ -300,6 +304,7 @@ static int search(Position *p, int depth, int alpha, int beta, int ply, int can_
     make_move(q, m, &u);
     if (is_square_attacked(q, king_sq(q, us), us ^ 1)) { unmake_move(q, m, &u); continue; }
     legal++;
+    g_move_stack[ply] = m;
     int captured = u.captured;
     int quiet = !captured && !IS_PROMO(m);
     int gives_check = in_check(q);
@@ -341,6 +346,7 @@ static int search(Position *p, int depth, int alpha, int beta, int ply, int can_
             g_killers[1][ply] = g_killers[0][ply];
             g_killers[0][ply] = m;
           }
+          if (ply > 0) g_counter[p->side][FROM(g_move_stack[ply - 1])][TO(g_move_stack[ply - 1])] = m;
           int bonus = depth * depth;
           g_history[p->side][FROM(m)][TO(m)] += bonus;
           if (g_history[p->side][FROM(m)][TO(m)] > 1000000)
